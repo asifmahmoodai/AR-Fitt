@@ -24,21 +24,6 @@ export class FetchCategoryInventoryItemsUseCase {
     const [userGender, genderError] = await this.inventoryItemRespository.getUserGenderByID(userIdentifier);
     console.log("User Gender:", userGender);
     
-    // Retrieve the user's body image record to get recommended_shirts
-    const [userBodyImage, userBodyError] =
-      await this.inventoryItemRespository.getUserBodyImageByUserID(userIdentifier);
-
-      console.log("Recommended Shirts Array:", userBodyImage);
-
-    let recommendedShirtsArr = [];
-    if (!userBodyError && userBodyImage) {
-      const recommendedShirtsStr = userBodyImage.getRecommendedShirts();
-      
-      if (recommendedShirtsStr) {
-        recommendedShirtsArr = recommendedShirtsStr.toString().split(",").map(s => s.trim());
-      }
-    }
-    console.log("Recommended Shirts Array:", recommendedShirtsArr);
 
     var repoReturnedValues;
     switch (userType) {
@@ -93,10 +78,8 @@ export class FetchCategoryInventoryItemsUseCase {
     console.log("repoReturned2");
     console.log(inventoryItems);
 
-    // Filter inventory items: only include items whose id is in the recommendedShirtsArr
-    if (recommendedShirtsArr.length > 0 && categoryID == '8c8d034c-cf5e-45a4-9cef-ca95c0274f27') {
-      inventoryItems = inventoryItems.filter(item => recommendedShirtsArr.includes(item.getID()));
-    }
+    // This is the complete category catalogue. Personalized shortlists are
+    // served by /recommendations, using the authenticated user's saved scan.
 
     console.log("repoReturned3");
     console.log(inventoryItems);

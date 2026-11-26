@@ -89,7 +89,7 @@ export class AuthService {
       if (userTypes == null || !userTypes.includes(payload.userType)) {
         return [false, null];
       }
-      return [true, payload.userType];
+      return [true, payload.userType, payload.sub];
     } catch (error) {
       console.log("unable to verify token, error: ", error);
       return [false, null];

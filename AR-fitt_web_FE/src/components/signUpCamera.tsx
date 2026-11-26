@@ -11,10 +11,10 @@ import {
   setFaceScanSuccess,
   setGuestBodyScanSuccess,
   setGuestFaceScanSuccess,
+  setGuestDetails,
   setUserDetails
 } from "../redux/signup/SignupActions";
 import { useMutation } from "react-query";
-import AI_Service from "../services/ai.service";
 import signupService from "../services/signup.service";
 import CONSTANTS from "../utils/constants/CONSTANTS";
 
@@ -30,101 +30,60 @@ const SignUpCamera: React.FC<SignUpCameraProps> = ({ type }) => {
   const [countdown, setCountdown] = useState<number>(0);
   const [triggerCountDown, setTriggerCountDown] = useState<boolean>(false);
   const [confirmation, setConfirmation] = useState(false);
-  const [isLoading, setIsLoading] = useState(false); // new loader state
-  let countdownInterval: string | number | NodeJS.Timer | undefined;
-  const isFaceScanExists = useSelector((state: any) => state.signup.userDetails.isFaceScanned);
-  const [isImageSuitable, setIsImageSuitable] = useState<boolean>(false);
-  const isFaceScanRequired =
-    useSelector((state: any) => state.signup.interestCategories).some((item: any) => item.includes("cosmetics")) && !isFaceScanExists;
-  const email = useSelector((state: any) => state.signup.userDetails.email);
+  const [isLoading, setIsLoading] = useState(false);
+  const userDetails = useSelector((state: any) => state.signup.userDetails);
   const guestDetails = useSelector((state: any) => state.signup.guestDetails);
-  const recommended_size = useSelector((state: any) => state.signup.userDetails.email);
-
-  // Use mutateAsync for awaiting the AJAX call
-  const { mutateAsync: storeImageAsync } = useMutation(
-    async (img: any) => signupService.storeImage(type, img, email, guestDetails.id),
-    {
-      onSuccess: (res) => {
-        console.log("suucess face scan");
-        dispatch(setUserDetails(res.data));
-        if (type === "face") {
-          if (email) {
-            dispatch(setFaceScanSuccess());
-          } else {
-            dispatch(setGuestFaceScanSuccess());
-          }
-        } else {
-          if (email) {
-            dispatch(setBodyScanSuccess());
-          } else {
-            dispatch(setGuestBodyScanSuccess());
-          }
-        }
-
-        
-      },
-      onError: (err: any) => {
-        if (err?.response.data.message === "Unauthorized access") {
-          navigate("/");
-          dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
-          Object.keys(localStorage).forEach((key) => {
-            if (!key.startsWith("recommendedColors_")) {
-              localStorage.removeItem(key); // Clear all keys except recommended colors
-            }
-          });
-          // localStorage.clear();
-          sessionStorage.clear();
-        }
-        dispatch(setErrorMsg(err?.response.data.message));
-      }
-    }
+  const isGuest = !userDetails.email && Boolean(guestDetails.id);
+  const { mutateAsync: storeImageAsync } = useMutation((image: string) =>
+    signupService.storeImage(type, image, userDetails.email, isGuest ? guestDetails.id : undefined)
   );
 
-  // Updated setImage as async and await storeImageAsync
-  async function setImage(): Promise<void> {
-    const byteString = atob(imgSrc.split(",")[1]);
-    const mimeString = imgSrc.split(",")[0].split(":")[1].split(";")[0];
-    const ab = new ArrayBuffer(byteString.length);
-    const ia = new Uint8Array(ab);
-    for (let i = 0; i < byteString.length; i++) {
-      ia[i] = byteString.charCodeAt(i);
-    }
-    const blob = new Blob([ab], { type: mimeString });
-    const formData = new FormData();
-    formData.append("image", blob);
-    await storeImageAsync(imgSrc);
-  }
-
-  // Updated handleConfirm to wait for setImage() and show loader
   const handleConfirm = async () => {
-    if (imgSrc && isImageSuitable) {
-      console.log("image load started");
-      setIsLoading(true);
-      await setImage();
-      setIsLoading(false);
-
-      console.log("image load ended");
-
-      // if (isFaceScanRequired && type === "body") {
-      //   dispatch(setCurrentForm(CONSTANTS.SIGN_UP_FACE_SCANNING));
-      // } else {
-
-        
-        console.log("dispatch started");
-        dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
+    if (!imgSrc || isLoading) return;
+    dispatch(setErrorMsg(null));
+    setIsLoading(true);
+    try {
+      const { data } = await storeImageAsync(imgSrc);
+      if (isGuest) {
+        if (type === "body") {
+          // The guest's generated email is not a registered-user session.
+          dispatch(setGuestDetails({ ...guestDetails, recommendedSize: data.recommendedSize }));
+          dispatch(setGuestBodyScanSuccess());
+        } else {
+          dispatch(setGuestFaceScanSuccess());
+        }
+      } else {
+        dispatch(setUserDetails({ ...userDetails, ...(type === "body" ? data : {}) }));
+        dispatch(type === "body" ? setBodyScanSuccess() : setFaceScanSuccess());
+      }
+      dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
+      if (type === "body") {
+        const params = new URLSearchParams({ type: "Apparel" });
+        if (data.recommendedCategory) {
+          params.set("categoryId", data.recommendedCategory.id);
+          params.set("categoryName", data.recommendedCategory.name);
+        }
+        navigate(`/home/suggestion?${params}`);
+      } else {
         navigate("/home");
-      // }
+      }
+    } catch (error: any) {
+      const message = error?.response?.data?.message;
+      dispatch(setErrorMsg(typeof message === "string" ? message : "We couldn't analyze this photo. Try again, take another photo, or choose Skip."));
+    } finally {
+      setIsLoading(false);
     }
   };
 
   const handleCapturePhoto = () => {
+    if (isLoading) return;
     if (!confirmation) {
       setConfirmation(true);
     } else {
       const image = camera.current?.takePhoto();
       if (image && typeof image === "string") {
         setImgSrc(image);
-        setIsImageSuitable(true);
+        dispatch(setErrorMsg(null));
       }
     }
   };
@@ -137,75 +96,30 @@ const SignUpCamera: React.FC<SignUpCameraProps> = ({ type }) => {
     }
   };
   const handleRetryClick = () => {
+    if (isLoading) return;
     setImgSrc("");
-  };
-  const capturePhoto = () => {
-    setCountdown(0);
-    handleCapturePhoto();
+    dispatch(setErrorMsg(null));
   };
   const handleTimerClick = () => {
+    if (isLoading) return;
+    setConfirmation(true);
     setImgSrc("");
     setCountdown(5);
     setTriggerCountDown(true);
   };
-
-  // Discarded workflow – AI validation calls remain unchanged
-  const { mutate: verifyBodyScan } = useMutation(
-    async () => AI_Service.bodyScan(imgSrc),
-    {
-      onSuccess: (res) => {
-        setIsImageSuitable(res.data.response);
-        dispatch(setErrorMsg(res?.data.error_message));
-      },
-      onError: (err: any) => {
-        if (err?.data.response === "Unauthorized access") {
-          navigate("/");
-          dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
-          Object.keys(localStorage).forEach((key) => {
-      if (!key.startsWith("recommendedColors_")) {
-        localStorage.removeItem(key); // Clear all keys except recommended colors
-      }
-    });
-          // localStorage.clear();
-          sessionStorage.clear();
-        }
-        dispatch(setErrorMsg(err?.data.error_message));
-        setIsImageSuitable(err?.data.response);
-      }
-    }
-  );
-  const { mutate: verifyFaceScan } = useMutation(
-    async () => AI_Service.faceScan(imgSrc),
-    {
-      onSuccess: (res) => {
-        setIsImageSuitable(res.data.response);
-        dispatch(setErrorMsg(res?.data.error_message));
-      },
-      onError: (err: any) => {
-        if (err?.data.response === "Unauthorized access") {
-          navigate("/");
-          dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
-          localStorage.clear();
-          sessionStorage.clear();
-        }
-        dispatch(setErrorMsg(err?.data.error_message));
-        setIsImageSuitable(err?.data.response);
-      }
-    }
-  );
   useEffect(() => {
-    if (triggerCountDown && countdown > 0) {
-      countdownInterval = setInterval(() => {
-        setCountdown((prevCount) => prevCount - 1);
-      }, 1000);
-    } else if (countdown === 0 && triggerCountDown) {
-      capturePhoto();
-      setTriggerCountDown(false);
+    if (!triggerCountDown) return;
+    if (countdown > 0) {
+      const timer = setTimeout(() => setCountdown(value => value - 1), 1000);
+      return () => clearTimeout(timer);
     }
-    return () => {
-      clearInterval(countdownInterval);
-    };
-  }, [countdown, triggerCountDown]);
+    const image = camera.current?.takePhoto();
+    if (typeof image === "string" && image) {
+      setImgSrc(image);
+      dispatch(setErrorMsg(null));
+    }
+    setTriggerCountDown(false);
+  }, [countdown, triggerCountDown, dispatch]);
 
   return (
     <Grid
@@ -219,7 +133,9 @@ const SignUpCamera: React.FC<SignUpCameraProps> = ({ type }) => {
               Camera Activation Required
             </p>
             <p className="font-Montserrat text-white text-center">
-              To personalize suggestions for apparel and cosmetics, we need a full-body and face picture. Please take these in a comfortable, private setting.
+              {type === "body"
+                ? "Step back until your head and feet are both visible. Use a clear, well-lit full-body photo for apparel suggestions."
+                : "Take a clear, well-lit selfie for cosmetics."}
             </p>
           </div>
         ) : imgSrc ? (
@@ -233,7 +149,7 @@ const SignUpCamera: React.FC<SignUpCameraProps> = ({ type }) => {
             <div className="relative rounded-[20px] overflow-hidden h-[100%] w-[100%]">
               <Camera
                 ref={camera}
-                aspectRatio="cover"
+                aspectRatio={type === "body" ? 3 / 4 : "cover"}
                 facingMode="user"
                 errorMessages={{
                   noCameraAccessible: "No camera device accessible. Please connect your camera or try a different browser.",

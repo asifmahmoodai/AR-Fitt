@@ -3,8 +3,8 @@ import { useDispatch, useSelector } from "react-redux";
 import { RootState } from "../../redux/rootReducer";
 import { clearCart } from "../../redux/cart/cartActions";
 import { useNavigate } from "react-router-dom";
-import { Box, Typography, Grid, TextField } from "@mui/material";
-import AddToCartButton from "../../components/atomicComponents/AddToCartButton";
+import { Box, Typography, Grid, TextField, Alert, Button } from "@mui/material";
+import { orderService } from "../../services/order.service";
 import HomeNavbar from "../../components/HomePage/homeNavbar";
 
 const Checkout = () => {
@@ -18,6 +18,8 @@ const Checkout = () => {
     phone: "",
   });
   const [errors, setErrors] = useState<any>({});
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
   const dispatch = useDispatch();
@@ -36,26 +38,19 @@ const Checkout = () => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const errs = validate();
-    setErrors(errs);
-    setSubmitted(true);
-    if (Object.keys(errs).length === 0) {
-      // Generate order ID
-      const orderId = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-      // Prepare order summary
-      const order = {
-        items: cartItems,
-        total: subtotal,
-      };
-      // Clear cart
+    if (busy) return;
+    const errs = validate(); setErrors(errs); setSubmitted(true); setFailure("");
+    if (Object.keys(errs).length) return;
+    if (!cartItems.length) { setFailure("Your cart is empty."); return; }
+    setBusy(true);
+    try {
+      const order = await orderService.create({ ...form, items: cartItems.map(({ id, quantity }) => ({ id, quantity })) });
       dispatch(clearCart());
-      // Redirect to order details
-      navigate(`/order-details/${orderId}`, {
-        state: { order, user: form },
-      });
-    }
+      navigate(`/order-details/${order.id}`, { state: { orderPlaced: true } });
+    } catch (error: any) { setFailure(error.response?.data?.message || "Unable to place your order. Your cart has been kept. Please try again."); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -63,6 +58,9 @@ const Checkout = () => {
       <div className="px-6 md:px-8"><HomeNavbar /></div>
       <Grid container className="flex flex-col gap-6 items-center px-6 py-10 font-Montserrat bg-white rounded-lg shadow-md max-w-2xl mx-auto">
         <Typography className="text-3xl font-bold text-gray-700 mb-4">Checkout</Typography>
+        <Alert severity="info">You can order as a guest. No account or subscription is required.</Alert>
+        {failure && <Alert severity="error">{failure}</Alert>}
+        {!cartItems.length && <Alert severity="info">Your cart is empty.</Alert>}
         <Box className="w-full bg-gray-100 rounded-lg p-4 shadow-sm mb-4">
           <Typography className="text-xl font-bold text-gray-700 mb-2">Order Summary</Typography>
           <Grid container className="flex flex-col gap-2">
@@ -124,13 +122,11 @@ const Checkout = () => {
             className="mb-6 bg-white rounded"
             InputProps={{ className: "font-Montserrat" }}
           />
-          <AddToCartButton className="w-full mt-2" type="submit">
-            Place Order
-          </AddToCartButton>
+          <Button className="w-full mt-2" variant="contained" type="submit" disabled={busy || !cartItems.length}>{busy ? "Placing order…" : "Place Order"}</Button>
         </form>
       </Grid>
     </div>
   );
 };
 
-export default Checkout; 
+export default Checkout;

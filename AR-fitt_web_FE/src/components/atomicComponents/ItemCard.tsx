@@ -2,13 +2,13 @@
 import React, { useEffect, useState } from "react";
 import { Grid, Box } from "@mui/material";
 import { useNavigate } from "react-router-dom";
-import { useDispatch, useSelector } from "react-redux";
-import { RootState } from "../../redux/rootReducer";
+import { useDispatch } from "react-redux";
 import {
   setOpenCameraModule,
   setSelectedItem,
 } from "../../redux/main/mainActions";
 import { getProductImageUrl } from "../../utils/productImage";
+import { productPath } from "../../utils/productLink";
 
 interface ItemCardProps {
   item: any;
@@ -18,9 +18,6 @@ const ItemCard: React.FC<ItemCardProps> = ({ item }) => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   // Redux Store Variables
-  const selectedCategory = useSelector(
-    (state: RootState) => state.main.selectedCategory
-  );
   const [imageSource, setImageSource] = useState<any>(null);
 
   // Handles the Item Image
@@ -53,9 +50,7 @@ const ItemCard: React.FC<ItemCardProps> = ({ item }) => {
   };
   const handleItemClick = () => {
     dispatch(setSelectedItem(item));
-    navigate(
-      `/home/item?type=${selectedCategory.type}&categoryName=${selectedCategory.category.name}&categoryId=${selectedCategory.category.id}&itemId=${item.id}`
-    );
+    navigate(productPath(item.id));
   };
 
   useEffect(() => {

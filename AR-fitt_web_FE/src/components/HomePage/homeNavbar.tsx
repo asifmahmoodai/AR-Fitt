@@ -1,4 +1,6 @@
 /* eslint-disable jsx-a11y/anchor-is-valid */
+import { useQueryClient } from "react-query";
+import axios from "axios";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import RedirectionModal from "./redirectionModal";
@@ -13,6 +15,7 @@ import ShoppingCartIcon from "@mui/icons-material/ShoppingCart";
 
 const HomeNavbar = () => {
   const dispatch = useDispatch();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const queryParams = new URLSearchParams(location.search);
@@ -51,6 +54,9 @@ const HomeNavbar = () => {
     setMobileAnchorEl(null);
   };
   const handleLogout = () => {
+    queryClient.clear();
+    delete axios.defaults.headers.common.Authorization;
+    delete (axios.defaults.headers as any).Authorization;
     dispatch(initializeSignUpState());
 
      Object.keys(localStorage).forEach((key) => {
@@ -159,6 +165,7 @@ const HomeNavbar = () => {
             open={Boolean(anchorEl)}
             onClose={handleClose}
           >
+            <MenuItem onClick={() => { navigate("/orders"); handleClose(); }}>My Orders</MenuItem>
             <MenuItem onClick={handleAccountManagement}>
               Account Management
             </MenuItem>
@@ -171,6 +178,7 @@ const HomeNavbar = () => {
             open={Boolean(mobileAnchorEl)}
             onClose={handleMobileMenuClose}
           >
+            <MenuItem onClick={() => { navigate("/orders"); handleMobileMenuClose(); }}>My Orders</MenuItem>
             {navbarData?.map((item: any) => {
               return (
                 <MenuItem

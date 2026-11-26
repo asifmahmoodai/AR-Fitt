@@ -54,6 +54,7 @@ const AdminLogin: React.FC = () => {
             <Stack component="form" onSubmit={handleSubmit} spacing={2.5}>
               <TextField fullWidth label="Email" name="email" type="email" value={formData.email} onChange={(event) => setFormData({ ...formData, email: event.target.value })} required autoComplete="username" autoFocus disabled={loading} />
               <TextField fullWidth label="Password" name="password" type={showPassword ? 'text' : 'password'} value={formData.password} onChange={(event) => setFormData({ ...formData, password: event.target.value })} required autoComplete="current-password" disabled={loading} InputProps={{ endAdornment: <InputAdornment position="end"><IconButton aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(!showPassword)} edge="end" disabled={loading}>{showPassword ? <VisibilityOffOutlined /> : <VisibilityOutlined />}</IconButton></InputAdornment> }} />
+              <Button component="a" href="/forgot-password?admin=1" sx={{ alignSelf: "flex-end" }}>Forgot password?</Button>
               <Button type="submit" fullWidth variant="contained" size="large" disabled={loading} endIcon={!loading && <ArrowForwardRounded />} sx={{ py: 1.75 }}>{loading ? <CircularProgress size={22} color="inherit" aria-label="Signing in" /> : 'Sign in'}</Button>
             </Stack>
             <Button component="a" href="/" sx={{ mt: 3, color: 'text.secondary', pl: 0 }}>Back to website</Button>

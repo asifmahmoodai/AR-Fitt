@@ -1,140 +1,38 @@
-import { Alert, Button, Grid } from "@mui/material";
-import AssetSection from "../../components/assetSection";
-import ContentArea from "../../components/contentArea";
-import InputField from "../../components/inputField";
-import { useARfittContext } from "../../context/storeContext";
-import { useNavigate } from "react-router-dom";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import { useState } from "react";
-import { useDispatch } from "react-redux";
-import { setErrorMsg, setUserDetails } from "../../redux/signup/SignupActions";
-import { useQuery } from "react-query";
-import loginService from "../../services/login.service";
+import { useState } from 'react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { Alert, Box, Button, Grid, Link, Stack, TextField, Typography } from '@mui/material';
+import axios from 'axios';
+import AssetSection from '../../components/assetSection';
+import ContentArea from '../../components/contentArea';
 
-const ForgotPassword: React.FC = () => {
-  const dispatch = useDispatch();
-  const navigate = useNavigate();
-  const { email, setEmail } = useARfittContext();
-  const [emailSent, setEmailSent] = useState(false);
-  const [errors, setErrors] = useState({
-    email: false,
-  });
-  const handleErrorUpdate = (field: any) => (isError: boolean) => {
-    setErrors({
-      ...errors,
-      [field]: isError,
-    });
+export default function ForgotPassword() {
+  const [params] = useSearchParams();
+  const loginPath = params.get('admin') === '1' ? '/admin/login' : '/login';
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault(); setError(''); setMessage(''); setBusy(true);
+    try {
+      const result = await axios.post(`${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/user/forgetPassword`, { email: email.trim() });
+      setMessage(result.data.message);
+    } catch (e: any) { setError(e.response?.data?.message || 'Unable to send the reset link. Please try again.'); }
+    finally { setBusy(false); }
   };
-  const hasErrors = Object.values(errors).some((error) => error !== false);
-
-  const { refetch: forgetPassword } = useQuery(
-    "forgetPassword",
-    async () => loginService.forgetPassword(email, dispatch),
-    {
-      enabled: false,
-      onSuccess: () => {
-        setEmailSent(true);
-      },
-    }
-  );
-  function resetPasswordClicked(): any {
-    if (!email) {
-      dispatch(setErrorMsg("Please fill in the required fields"));
-      return;
-    }
-    dispatch(
-      setUserDetails({
-        email: email,
-      })
-    );
-    forgetPassword();
-  }
-  return (
-    <Grid
-      container
-      direction="row"
-      xs={12}
-      className="w-screen h-screen relative"
-    >
-      {/* asset section */}
-      <AssetSection
-        backgroundSrc="/assets/images/logIn/logInBg.png"
-        modelsSrc="/assets/images/logIn/logInModels.png"
-      />
-      <ContentArea title="Forgot Password ?">
-        <Grid
-          direction="column"
-          className="w-[70%] h-full flex justify-center xs:items-start md:items-center "
-        >
-          <p className="font-Montserrat text-sm flex justify-center text-center">
-            Don't worry, we'll send you instructions to reset your password via
-            email. Please enter your email address below to proceed.
-          </p>
-          <Grid className="flex w-full h-[70px]">
-            <InputField
-              type="email"
-              placeholder="Email"
-              onChange={(e) => {
-                setEmail(e.target.value);
-              }}
-              onErrorUpdate={handleErrorUpdate("email")}
-            />
-          </Grid>
-          <Grid
-            direction="row"
-            className="flex items-center justify-center w-[100%] h-[100px]  "
-          >
-            <Button
-              className={`bg-white text-primary border-solid border-black border h-[80%] font-bold xs:text-xs md:text-base`}
-              disableElevation={true}
-              variant="contained"
-              style={{
-                width: "100%",
-                fontFamily: "Montserrat",
-                margin: "4%",
-                borderRadius: "10px",
-                height: "50px",
-              }}
-              onClick={() => {
-                navigate("/login");
-              }}
-            >
-              Back to Login
-            </Button>
-            <Button
-              disabled={hasErrors}
-              className={`${
-                hasErrors ? "bg-gray-500" : "bg-primary"
-              } text-contrastText font-bold xs:text-xs md:text-base`}
-              variant="contained"
-              disableElevation={true}
-              style={{
-                width: "100%",
-                fontFamily: "Montserrat",
-                margin: "4%",
-                borderRadius: "10px",
-                height: "50px",
-              }}
-              onClick={() => {
-                resetPasswordClicked();
-              }}
-            >
-              Reset Password
-            </Button>
-          </Grid>
-        </Grid>
-        <Alert
-          className={`${
-            !emailSent ? "hidden" : ""
-          } w-[80%] font-Montserrat font-normal text-sm leading-6 text-center text-black absolute bottom-0`}
-          icon={<CheckCircleIcon fontSize="inherit" />}
-          severity="success"
-        >
-          We've just sent you an email. Please check your inbox to continue
-          resetting your password.
-        </Alert>
-      </ContentArea>
-    </Grid>
-  );
-};
-export default ForgotPassword;
+  return <Grid container className="w-screen min-h-screen relative">
+    <AssetSection backgroundSrc="/assets/images/logIn/logInBg.png" modelsSrc="/assets/images/logIn/logInModels.png" />
+    <ContentArea title="Forgot password?">
+      <Box component="form" onSubmit={submit} sx={{ width: '80%', maxWidth: 420, my: 'auto' }}>
+        <Stack spacing={3}>
+          <Typography>Enter your account email and we’ll send a link to reset your password.</Typography>
+          {error && <Alert severity="error">{error}</Alert>}
+          {message && <Alert severity="success">{message} Check your inbox and spam folder. The link expires in 30 minutes.</Alert>}
+          <TextField label="Email address" type="email" autoComplete="email" required fullWidth value={email} inputProps={{ maxLength: 254 }} onChange={e => setEmail(e.target.value)} />
+          <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</Button>
+          <Link component={RouterLink} to={loginPath} textAlign="center">Back to login</Link>
+        </Stack>
+      </Box>
+    </ContentArea>
+  </Grid>;
+}

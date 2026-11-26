@@ -29,12 +29,14 @@ Screenshots captured from the application running locally. Click an image to vie
 ## Features
 
 - **Apparel and cosmetics discovery:** browse categories, view product images and details, and explore suggested items.
+- **Curated apparel:** Suggestions shows up to four ranked picks per category using the saved scan's size, colours, and product shortlist, with reasons for each pick. Browse all opens the full category. New scans use current catalogue IDs and request at most four recommendations.
+- **Shareable products:** public `/product/:productId` links load product details without login and support guest checkout. Existing `/home/item?itemId=...` links also work in a fresh browser.
 - **Virtual try-on:** use Snap Camera Kit and product lens references to preview supported items through the camera.
 - **Personalized recommendations:** body-image analysis supports size, color, and shirt recommendations through a separate Python service.
 - **Customer onboarding:** account registration, email OTP verification, subscription selection, scan flows, and guest access.
-- **Account recovery:** password reset requests and reset-password screens.
+- **Account recovery:** visible login recovery link, email reset instructions, expiring single-use reset tokens and password reset screens that work in a fresh browser.
 - **Subscriptions:** Stripe Checkout integration and webhook handling for subscription events.
-- **Shopping interface:** cart, checkout form, and order-summary screens.
+- **Order tracking:** guests can check out without an account or subscription and track their orders in the same browser for 30 days. Checkout stores orders in PostgreSQL with server-calculated prices. Customers can view only their own orders and tracking history; administrators can search orders and update delivery progress, carrier, tracking number, estimated delivery and customer-visible notes.
 - **Administration:** separate admin authentication and tools for managing users, products, categories, and Android APK releases.
 - **Android distribution:** public download page backed by release metadata and APK download endpoints.
 
@@ -174,13 +176,18 @@ Add these to `ar-fitt_backend-main/.env` as needed:
 
 | Variable | Purpose |
 | --- | --- |
-| `EMAIL_SERVICE_API_KEY_VALUE` | SendGrid API key |
+| `SMTP_HOST` | SMTP server hostname; SMTP is preferred when configured |
+| `SMTP_PORT` | `465` for implicit TLS, or `587` for STARTTLS |
+| `SMTP_USER` | SMTP account username |
+| `SMTP_PASSWORD` | SMTP account password; keep only in the server environment |
+| `EMAIL_SERVICE_API_KEY_VALUE` | Optional SendGrid API key when SMTP is not configured |
 | `FORGET_PASSWORD_EMAIL_SENDER` | Verified sender used for account emails |
 | `FORGET_PASSWORD_URL` | Reset page URL template; the code inserts a token at `%s`, for example `http://localhost:3000/resetPassword?token=%s` |
 | `PAYMENT_SERVICE_API_KEY` | Stripe secret API key |
 | `PAYMENT_SERVICE_SUCCESS_URL` | Checkout success redirect, including `session_id={CHECKOUT_SESSION_ID}` |
 | `PAYMENT_SERVICE_CANCEL_URL` | Checkout cancellation redirect |
 | `PAYMENT_SERVICE_WEBHOOK_API_KEY` | Stripe webhook signing secret |
+| `RECOMMENDATION_SERVICE_URL` | Body scan service URL; defaults to `http://127.0.0.1:5000/recommend` |
 | `PRODUCT_IMAGES_DIR` | Product image storage directory; defaults to `product_images` relative to the API working directory |
 | `APK_RELEASES_DIR` | APK release storage directory; defaults to `app_releases` relative to the API working directory |
 
@@ -202,10 +209,11 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install flask openai
 export OPENAI_API_KEY=YOUR_OPENAI_API_KEY
+export OPENAI_MODEL=gpt-5.6-sol
 python get_user_size_latest.py
 ```
 
-The API's body-image controller currently calls a hard-coded recommendation URL. For local integration, change that URL in [`UserBodyImageController.js`](ar-fitt_backend-main/adapters/express/controllers/UserBodyImageController.js) to `http://127.0.0.1:5000/recommend`. Setting `REACT_APP_FRONT_BASE_URL` does not change the API's recommendation URL.
+The body-image controller calls `RECOMMENDATION_SERVICE_URL`, which defaults to `http://127.0.0.1:5000/recommend`. The recommendation service uses `OPENAI_MODEL` (default: `gpt-5.6-sol`) and a 45-second provider timeout. `REACT_APP_FRONT_BASE_URL` configures separate frontend AI endpoints, not this backend-to-backend request. Failed scans retain the captured photo and allow retry; they do not mark the account scanned.
 
 ## Application routes
 
@@ -214,8 +222,11 @@ The API's body-image controller currently calls a hard-coded recommendation URL.
 | `/` | Landing page |
 | `/signup` | Registration and onboarding |
 | `/login` | Customer sign in and guest access |
-| `/forgotPassword` | Password reset request |
-| `/resetPassword` | Password reset form |
+| `/forgot-password` or `/forgotPassword` | Password reset request |
+| `/reset-password` or `/resetPassword` | Password reset form |
+| `/orders` | Customer order history |
+| `/order-details/:orderId` | Customer order tracking |
+| `/admin/dashboard?section=orders` | Admin order management |
 | `/home` | Customer home |
 | `/home/suggestion` | Suggested products and category browsing |
 | `/home/item` | Selected product details |
@@ -295,3 +306,15 @@ Additional configuration is documented in:
 - [Camera Kit Nginx proxy notes](ops/nginx/README.md)
 - [APK upload and download operations](ops/APK-downloads.md)
 
+
+## Recovery and order tracking update
+
+Run `npx prisma migrate deploy` and `npx prisma generate` in the backend before restarting it. Rebuild the frontend with `npm run build`.
+
+Recovery emails use SMTP when `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` are set. The sender is `FORGET_PASSWORD_EMAIL_SENDER` (normally the mailbox address). Set `FORGET_PASSWORD_URL` to `https://YOUR_FRONTEND/reset-password?token=%s`. Reset tokens expire after 30 minutes, are stored as hashes, and can only change the account that requested them. Passwords require 8–128 characters, uppercase, lowercase and a number.
+
+Customers access **My Orders** from the account menu. Orders require a customer or guest session. A guest's orders remain accessible while that guest session is available. Old checkout summaries were never saved to a database and cannot appear in order history. This checkout records orders; it does not charge a payment card.
+
+Administrators open **Orders** in the admin workspace. Statuses progress through pending → confirmed → processing → shipped → out for delivery → delivered. Orders can be cancelled before shipment. Admin updates appear in the customer's history, and tracking pages refresh automatically every 30 seconds. Conflicting admin updates are rejected until the order is refreshed.
+
+Validation: `node --test test/*.test.js` in the backend runs the existing tests plus isolated PostgreSQL integration tests. The integration test creates and drops a uniquely named temporary database, requiring the configured database role to have `CREATEDB`. It uses mock email delivery and never edits application users or orders. Browser checks cover recovery, order editing, customer read-only views, refresh persistence, mobile layout and checkout.

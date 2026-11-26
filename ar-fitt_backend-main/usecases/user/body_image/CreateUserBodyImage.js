@@ -14,7 +14,6 @@ export class CreateUserBodyImageUseCase {
   async execute(userIdentifier, bodyImage, userType, recommendedsize = null, recommendedColors = null, recommendedShirts = null) {
     var repoReturnedValues;
 
-    console.log("recommendedColors", recommendedsize);
 
     switch (userType) {
       case CommonConstants.REGISTERED_USER_TYPE:
@@ -37,9 +36,6 @@ export class CreateUserBodyImageUseCase {
         );
     }
 
-    console.log("CreateUserBodyImage.js");
-    console.log(repoReturnedValues);
-    console.log( userIdentifier + "@example.com")
 
     if (repoReturnedValues[1] != null) {
       return new APIResponse(
@@ -81,10 +77,6 @@ export class CreateUserBodyImageUseCase {
       
     );
 
-    console.log("CreateUserBodyImage.js");
-    console.log("Recomonded Size", recommendedsize);
-    console.log("Recomonded Colors", recommendedColors);
-    console.log("Recomonded Shirts", recommendedShirts);
 
     repoReturnedValues = await this.userBodyImageRepository.createUserBodyImage(
       userBodyImage
@@ -120,9 +112,6 @@ export class CreateUserBodyImageUseCase {
     }
 
 
-    console.log("CreateUserBodyImage.js2 ");
-    console.log(repoReturnedValues);
-    console.log( userIdentifier + "@example.com")
 
 
     

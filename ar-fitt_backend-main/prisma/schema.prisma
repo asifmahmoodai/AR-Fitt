@@ -169,3 +169,44 @@ model user_otp {
   created_at DateTime
   modified_at DateTime @updatedAt
 }
+
+model password_reset {
+  token_hash String @id
+  user_email String
+  expires_at DateTime
+  used_at DateTime?
+  created_at DateTime @default(now())
+  @@index([user_email, created_at])
+}
+
+model shop_order {
+  id String @id
+  user_id String
+  customer_name String
+  customer_email String
+  address String
+  phone String
+  items Json
+  total_minor Int
+  currency String @default("GBP")
+  status String @default("pending")
+  carrier String @default("")
+  tracking_number String @default("")
+  estimated_delivery DateTime? @db.Date
+  version Int @default(0)
+  created_at DateTime @default(now())
+  modified_at DateTime @updatedAt
+  events shop_order_event[]
+  @@index([user_id, created_at])
+  @@index([status, created_at])
+}
+
+model shop_order_event {
+  id String @id
+  order_id String
+  status String
+  note String @default("")
+  created_at DateTime @default(now())
+  order shop_order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  @@index([order_id, created_at])
+}

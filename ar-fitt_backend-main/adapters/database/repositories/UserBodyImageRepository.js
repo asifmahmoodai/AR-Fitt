@@ -8,11 +8,8 @@ export class UserBodyImageRepository {
   }
 
   async createUserBodyImage(userBodyImage) {
-    console.log("userBodyImage", userBodyImage);
     try {
 
-      console.log("CreateUserBodyRepo.js");
-      console.log("Get Size", userBodyImage.getRecommendedSize());
 
       await this.prisma.user_body_image.create({
         data: {
@@ -27,7 +24,6 @@ export class UserBodyImageRepository {
       });
       return null;
     } catch (error) {
-      console.log("failed to create user body image in db, error: ", error);
       return error;
     }
   }
@@ -43,7 +39,6 @@ export class UserBodyImageRepository {
       });
       return null;
     } catch (error) {
-      console.log("failed to update user body image in db, error: ", error);
       return error;
     }
   }
@@ -55,7 +50,6 @@ export class UserBodyImageRepository {
       });
       return null;
     } catch (error) {
-      console.log("failed to delete user body image in db, error: ", error);
       return error;
     }
   }
@@ -81,7 +75,6 @@ export class UserBodyImageRepository {
         null,
       ];
     } catch (error) {
-      console.log("failed to get user body image from db, error: ", error);
       return [null, error];
     }
   }
@@ -111,7 +104,6 @@ export class UserBodyImageRepository {
         null,
       ];
     } catch (error) {
-      console.log("failed to get user body image url from db, error: ", error);
       return [null, error];
     }
   }

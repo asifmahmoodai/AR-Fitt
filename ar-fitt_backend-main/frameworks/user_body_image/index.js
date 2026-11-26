@@ -51,7 +51,8 @@ export function buildUserBodyImageController(appContext) {
     commonHeaders,
     createUserBodyImageValidation,
     fetchUserImageURLValidation,
-    undefined,
-    appContext.prisma
+    userRepository,
+    appContext.prisma,
+    appContext.config
   );
 }

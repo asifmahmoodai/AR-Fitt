@@ -6,6 +6,12 @@ then run `nginx -t` before reloading nginx. The snippet forwards only the Camera
 Kit service paths to the fixed Snap API upstream, including initialization,
 lens loading, metrics, and remote configuration.
 
+The upstream hostname is resolved when a camera request arrives, rather than
+while Nginx starts. A temporary Snap DNS failure therefore affects camera
+requests without preventing the website and API from starting. The resolver
+`127.0.0.53` is the local systemd-resolved DNS stub on the production host;
+set it to a reachable trusted DNS resolver when deploying on another host.
+
 Build the frontend with `REACT_APP_CAMERA_KIT_API_HOSTNAME=arfitt.com` and an
 enabled Camera Kit token in `REACT_APP_CAMERA_KIT_API_TOKEN`. The same hostname
 is used by the SDK and the custom Hosted WebAR lens source. Lens rendering

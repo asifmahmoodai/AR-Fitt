@@ -29,6 +29,7 @@ export class AuthServiceMiddleware {
     }
 
     req.userType = returnedValues[1];
+    req.userId = returnedValues[2];
     return next();
   }
 }

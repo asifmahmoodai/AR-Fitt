@@ -1,6 +1,9 @@
 import HTTPService from "./base.service";
 
 class DashboardService extends HTTPService {
+  getRecommendations(id: string, dispatch: any) {
+    return this.get(`${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/recommendations?categoryID=${encodeURIComponent(id)}`, dispatch);
+  }
   getImageByEmail(email: any, type: string, dispatch: any) {
     return this.get(
       `${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/${type}Image?email=${email}`,

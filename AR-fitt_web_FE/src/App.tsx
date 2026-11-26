@@ -11,6 +11,7 @@ import CONSTANTS from "./utils/constants/CONSTANTS";
 import Cart from "./pages/Home page/Cart";
 import Checkout from "./pages/Home page/Checkout";
 import OrderDetails from "./pages/Home page/OrderDetails";
+import MyOrders from "./pages/Home page/MyOrders";
 
 // Admin components
 import AdminLogin from "./pages/Admin/AdminLogin";
@@ -60,6 +61,9 @@ const App = () => {
                   <Route path="/signup" element={<SignUp />} />
                   <Route path="/login" element={<LogIn />} />
                   <Route path="/getStarted" element={<GetStarted />} />
+                  <Route path="/forgot-password" element={<ForgotPassword />} />
+                  <Route path="/reset-password" element={<ResetPassword />} />
+                  <Route path="/orders" element={<MyOrders />} />
                   <Route path="/forgotPassword" element={<ForgotPassword />} />
                   <Route path="/resetPassword" element={<ResetPassword />} />
                   <Route path="/categoryPage" element={<CategoryPage />} />
@@ -68,6 +72,8 @@ const App = () => {
                   <Route path="/cart" element={<Cart />} />
                   <Route path="/checkout" element={<Checkout />} />
                   <Route path="/order-details/:orderId" element={<OrderDetails />} />
+                  <Route path="/product/:productId" element={<ItemDescription />} />
+                  <Route path="/home/item" element={<ItemDescription />} />
 
                   {/* Admin Routes */}
                   <Route path="/admin/login" element={<AdminLogin />} />
@@ -83,7 +89,6 @@ const App = () => {
                   <Route path="/home" element={<HomeLayout />}>
                     <Route index element={<HomePage />} />
                     <Route path="suggestion" element={<SuggestedItems />} />
-                    <Route path="item" element={<ItemDescription />} />
                   </Route>
                 </Routes>
               </Suspense>

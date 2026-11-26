@@ -21,10 +21,9 @@ export class CreateUserBodyImageValidation {
     const email = req.body.email;
     const userID = req.body.userID;
     const bodyImage = req.body.bodyImage;
-    const validationResult = createUserBodyImageSchema.validate(
-      { userID, email, bodyImage },
-      { abortEarly: false }
-    );
+    const validationResult = req.raw?.method === "POST"
+      ? Joi.string().max(10_000_000).required().validate(bodyImage)
+      : createUserBodyImageSchema.validate({ userID, email, bodyImage }, { abortEarly: false });
     if (validationResult.error) {
       return res
         .status(APIResponseConstants.BAD_REQUEST)

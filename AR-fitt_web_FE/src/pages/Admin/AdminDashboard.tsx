@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Avatar, Box, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Stack, Tooltip, Typography, useMediaQuery } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
-import { AndroidRounded, CategoryRounded, Inventory2Rounded, LogoutRounded, MenuRounded, OpenInNewRounded, PeopleOutlineRounded, ChevronRightRounded } from '@mui/icons-material';
+import { AndroidRounded, CategoryRounded, Inventory2Rounded, LogoutRounded, MenuRounded, OpenInNewRounded, PeopleOutlineRounded, LocalShippingRounded, ChevronRightRounded } from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AdminProvider } from '../../context/adminContext';
 import adminAuthService from '../../services/adminAuth.service';
@@ -9,9 +9,11 @@ import UserManagement from './UserManagement';
 import ProductManagement from './ProductManagement';
 import CategoryManagement from './CategoryManagement';
 import AppReleaseManagement from './AppReleaseManagement';
+import OrderManagement from './OrderManagement';
 import { adminTheme } from './adminTheme';
 
 const navigation = [
+  { key: 'orders', label: 'Orders', description: 'Delivery & tracking', icon: <LocalShippingRounded />, component: OrderManagement },
   { key: 'users', label: 'Users', description: 'Accounts & access', icon: <PeopleOutlineRounded />, component: UserManagement },
   { key: 'products', label: 'Products', description: 'Your product catalogue', icon: <Inventory2Rounded />, component: ProductManagement },
   { key: 'categories', label: 'Categories', description: 'Organize your catalogue', icon: <CategoryRounded />, component: CategoryManagement },

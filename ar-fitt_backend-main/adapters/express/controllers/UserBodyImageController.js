@@ -4,6 +4,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { APIResponseMessage } from "../../../infra/utils/api_response/APIResponseMessage.js";
 import { APIResponseConstants } from "../../../infra/utils/api_response/APIResponseConstants.js";
 import { CommonConstants } from "../../../infra/utils/common/Constants.js";
+import { curateApparel, normalizeSize } from "../../../usecases/inventory_item/CurateApparel.js";
 
 import { User } from "../../../entities/User.js";
 
@@ -22,6 +23,17 @@ const invalidTokenResponse = new APIResponseMessage(
 
 
 
+export function parseBodyRecommendations(value) {
+  if (typeof value !== "string") throw new Error("Missing recommendations");
+  const fields = {};
+  for (const line of value.split("\n")) {
+    const match = line.replace(/\*\*/g, "").trim().match(/^(Size|Recommended shirt colors|Recommended shirts)\s*=\s*(.+)$/i);
+    if (match) fields[match[1].toLowerCase()] = match[2].trim();
+  }
+  if (!fields.size || !fields['recommended shirt colors'] || !fields['recommended shirts']) throw new Error("Incomplete recommendations");
+  return { size: fields.size, colors: fields['recommended shirt colors'], shirts: fields['recommended shirts'] };
+}
+
 export class UserBodyImageController {
   constructor(
     createUserBodyImageUseCase,
@@ -34,7 +46,8 @@ export class UserBodyImageController {
     createUserBodyImageValidation,
     fetchUserImageURLValidation,
     userRepository,
-    prisma
+    prisma,
+    config = {}
   ) {
     this.createUserBodyImageUseCase = createUserBodyImageUseCase;
     this.fetchUserBodyImageUseCase = fetchUserBodyImageUseCase;
@@ -47,181 +60,97 @@ export class UserBodyImageController {
     this.fetchUserImageURLValidation = fetchUserImageURLValidation;
     this.userRepository = userRepository;
     this.prisma = prisma;
+    this.recommendationUrl = config.RECOMMENDATION_SERVICE_URL || "http://127.0.0.1:5000/recommend";
+    this.fetch = fetch;
   }
 
   async createUserBodyImage(req, res) {
     const userType = req.userType;
-    const bodyImage = req.body.bodyImage;
-    var userIdentifier;
-
-    // userIdentifier = req.body.email;
-
-    switch (userType) {
-      case CommonConstants.REGISTERED_USER_TYPE:
-        userIdentifier = req.body.email;
-        
-        break;
-      case CommonConstants.GUEST_USER_TYPE:
-        userIdentifier = req.body.userID + "@example.com";
-        break;
-      default:
-        res
-          .status(APIResponseConstants.INVALID_TOKEN_STATUS_CODE)
-          .send(JSON.stringify(invalidTokenResponse));
-        return;
+    if (!req.userId) return res.status(401).json({ message: "Please sign in again before saving your scan." });
+    const user = await this.prisma.user.findUnique({ where: { id: req.userId } });
+    if (!user?.email) return res.status(404).json({ message: "Your account could not be found. Please sign in again." });
+    const userIdentifier = user.email;
+    const existingScan = user.is_body_scanned && await this.prisma.user_body_image.findUnique({
+      where: { user_id: user.id }, select: { recommended_size: true },
+    });
+    if (existingScan && normalizeSize(existingScan.recommended_size)) {
+      return res.status(409).json({ message: "You already have a saved body scan." });
     }
 
-    console.log("User Identifier:", userIdentifier);
-
-    if (userIdentifier == null) {
-      res
-        .status(APIResponseConstants.INTERNAL_SERVER_ERROR_STATUS_CODE)
-        .send(JSON.stringify(defaultApiResponseMessage));
-      return;
-    }
-
-    
-
-    // Call recommendation API and extract variables
-    let recommendedSize, recommendedColors, recommendedShirts;
+    let recommendations;
+    let recommendedCategory;
     try {
-
-      console.log("Before API Call");
-
-      // const recResponse = await fetch("http://127.0.0.1:5000/recommend", {
-      const recResponse = await fetch("http://arfitt.com:5000/recommend", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: req.body.bodyImage }),
+      const gender = user.gender?.toLowerCase();
+      const catalogue = await this.prisma.inventory_item.findMany({
+        where: { category: { type: { equals: 'apparel', mode: 'insensitive' } },
+          ...(['male', 'female'].includes(gender) ? { OR: [{ gender: null }, { gender: '' }, { gender: { in: [gender, 'unisex', 'any'], mode: 'insensitive' } }] } : {}) },
+        select: { id: true, name: true, description: true, category: { select: { id: true, name: true } },
+          colors: { select: { color: true } }, sizes: { select: { size: true } } },
+        orderBy: { id: 'asc' }, take: 500,
       });
-      const recData = await recResponse.json();
-
-console.log("Recommendation API status:", recResponse.status);
-console.log("Recommendation API response:", recData);
-
-	    if (!recResponse.ok || !recData.recommendations) {
-    throw new Error(
-        `Recommendation API failed: ${JSON.stringify(recData)}`
-    );
-}
-	    const recommendations = recData.recommendations;
-      const lines = recommendations.split("\n").map(line => line.trim());
-      for (const line of lines) {
-        if (line.startsWith("Size =")) {
-          recommendedSize = line.split("=")[1].trim();
-        } else if (line.startsWith("Recommended shirt colors =")) {
-          // Store the whole comma separated string
-          recommendedColors = line.split("=")[1].trim();
-        } else if (line.startsWith("Recommended shirts =")) {
-          // Store the whole comma separated string
-          recommendedShirts = line.split("=")[1].trim();
-        }
-      }
+      const products = catalogue.map(p => ({
+        id: p.id, name: p.name, category: p.category?.name, description: p.description?.slice(0, 240),
+        colors: p.colors.map(c => c.color), sizes: p.sizes.map(s => s.size),
+      }));
+      const response = await this.fetch(this.recommendationUrl, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: req.body.bodyImage, products }),
+        signal: AbortSignal.timeout(55000),
+      });
+      const retakeMessage = "Use a clear, well-lit photo showing one person from head to feet.";
+      if (response.status === 422) return res.status(422).json({ message: retakeMessage });
+      const data = await response.json();
+      if (!response.ok) throw new Error(`Recommendation service HTTP ${response.status}`);
+      recommendations = parseBodyRecommendations(data.recommendations);
+      const size = normalizeSize(recommendations.size);
+      if (!size || size === 'ONE') return res.status(422).json({ message: retakeMessage });
+      recommendations.size = size;
+      const availableIds = new Set(catalogue.filter(p => p.sizes.some(s => [size, 'ONE'].includes(normalizeSize(s.size)))).map(p => p.id));
+      const recommendedIds = [...new Set(recommendations.shirts.split(',').map(id => id.trim()).filter(id => availableIds.has(id)))].slice(0, 4);
+      recommendations.shirts = recommendedIds.join(', ') || 'None';
+      const ranked = curateApparel(catalogue, {
+        recommended_size: size,
+        recommended_colors: recommendations.colors,
+        recommended_shirts: recommendations.shirts,
+      }).items;
+      recommendedCategory = ranked[0]?.category;
     } catch (error) {
-      console.error("Failed to call recommendation API:", error);
-      res
-        .status(APIResponseConstants.INTERNAL_SERVER_ERROR_STATUS_CODE)
-        .send(JSON.stringify(defaultApiResponseMessage));
-      return;
-    }
-
-    // Call use case with additional parameters: size, recommendedColors, recommendedShirts
-    const useCaseResponse = await this.createUserBodyImageUseCase.execute(
-      userIdentifier,
-      req.body.bodyImage,
-      req.userType,
-      recommendedSize,
-      recommendedColors,
-      recommendedShirts
-    );
-
-    console.log("User Body Image Identifider");
-    console.log(userIdentifier);
-
-    var repoReturnedValues;
-
-
-    // var repoReturnedValues =  this.getUserByEmail(userIdentifier);
-
-
-    try {
-      const result = await this.prisma.user.findUnique({
-        where: {
-          email: userIdentifier,
-        },
+      console.error("Body scan analysis failed:", error.name);
+      return res.status(error.name === "TimeoutError" ? 504 : 502).json({
+        message: "We couldn't analyze this photo. Please try again, take another photo, or use Skip to continue.",
       });
-
-      console.log("Result");
-      console.log(result);
-
-      if (!result) {
-        return [null, null];
-      }
-
-      const imageRecord = await this.prisma.user_body_image.findUnique({
-        where: { user_id: result.id },
-      });
-      const recommendedSize = imageRecord ? imageRecord.recommended_size : null;
-     repoReturnedValues = [
-        new User(
-          result.id,
-          result.email,
-          result.first_name,
-          result.last_name,
-          result.phone,
-          result.created_at,
-          result.modified_at,
-          result.gender,
-          result.dob,
-          result.is_verified,
-          result.is_subscribed,
-          result.is_body_scanned,
-          result.is_face_scanned,
-          result.role
-        ),
-        null,
-        recommendedSize
-      ];
-    } catch (error) {
-      console.log("failed to read user from db, error: ", error);
-     repoReturnedValues = [null, error];
     }
-
-    
-    console.log("repoReturnedValues", repoReturnedValues);
-    console.log(repoReturnedValues);
-
-    const plainUser = repoReturnedValues[0];
-    const newUser1 = Object.setPrototypeOf(plainUser, User.prototype);
-    newUser1.recommendedSize = repoReturnedValues[2];
-
-    console.log("coming here");
-    console.log(newUser1);
-
-
-    
-
-
-
-    if (useCaseResponse == null) {
-      res
-        .status(APIResponseConstants.INTERNAL_SERVER_ERROR_STATUS_CODE)
-        .send(JSON.stringify(defaultApiResponseMessage));
+    let status = 201;
+    if (existingScan) {
+      // Replace legacy "Unknown" results only after a new photo succeeds.
+      const updated = await this.prisma.user_body_image.updateMany({
+        where: { user_id: user.id, recommended_size: existingScan.recommended_size },
+        data: { body_image: req.body.bodyImage, recommended_size: recommendations.size,
+          recommended_colors: recommendations.colors, recommended_shirts: recommendations.shirts },
+      });
+      if (!updated.count) return res.status(409).json({ message: "Your scan was already updated. Please refresh." });
+      status = 200;
     } else {
-
-      res
-        .status(useCaseResponse.getStatusCode())
-        .send(JSON.stringify(newUser1));
-
-      //  return new APIResponse(
-      //     new APIResponseMessage(
-      //       newUser1,
-      //       APIResponseConstants.USER_EXIST_MESSAGE_CODE
-      //     ),
-      //     APIResponseConstants.SUCCESS_STATUS_CODE
-      //   );
-
+      const result = await this.createUserBodyImageUseCase.execute(
+        userIdentifier, req.body.bodyImage, userType,
+        recommendations.size, recommendations.colors, recommendations.shirts
+      );
+      if (!result) return res.status(500).json({ message: "Unable to save your scan. Please try again." });
+      status = result.getStatusCode();
+      if (status >= 400) return res.status(status).json(result.getResponseMessage());
     }
+
+    const saved = await this.prisma.user.findUnique({ where: { email: userIdentifier } });
+    if (!saved) return res.status(404).json({ message: "Your account could not be found. Please sign in again." });
+    const updatedUser = new User(
+      saved.id, saved.email, saved.first_name, saved.last_name, saved.phone,
+      saved.created_at, saved.modified_at, saved.gender, saved.dob,
+      saved.is_verified, saved.is_subscribed, saved.is_body_scanned,
+      saved.is_face_scanned, saved.role
+    );
+    updatedUser.recommendedSize = recommendations.size;
+    updatedUser.recommendedCategory = recommendedCategory ?? null;
+    return res.status(status).json(updatedUser);
   }
 
   async getUserByEmail(userEmail) {

@@ -18,7 +18,7 @@ const Scan: React.FC<ScanProps> = ({ type }) => {
   useEffect(() => {
     dispatch(setErrorMsg(null));
     // if (!isSubscribed) dispatch(setCurrentForm(CONSTANTS.SIGN_UP_SUBSCRIPTION));
-  });
+  }, [dispatch, type]);
   return (
     <Grid
       container

@@ -40,6 +40,10 @@ import { buildAdminProductController } from "./frameworks/admin_product/index.js
 import { AppReleaseController } from "./adapters/express/controllers/AppReleaseController.js";
 import { buildAppReleaseController } from "./frameworks/app_release/index.js";
 
+import { OrderController } from "./adapters/express/controllers/OrderController.js";
+import { PasswordRecoveryController } from "./adapters/express/controllers/PasswordRecoveryController.js";
+import { RecommendationController } from "./adapters/express/controllers/RecommendationController.js";
+
 const app = new Hono();
 
 app.use("*", async (c, next) => {
@@ -69,6 +73,9 @@ app.use("*", async (c, next) => {
 InventoryCategoryController.registerRoutes(app, buildInventoryCategoryController);
 InventoryItemController.registerRoutes(app, buildInventoryItemController);
 
+PasswordRecoveryController.registerRoutes(app);
+OrderController.registerRoutes(app);
+RecommendationController.registerRoutes(app);
 UserController.registerRoutes(app, buildUserController);
 AuthorizationServiceController.registerRoutes(app, buildAuthorizationServiceController);
 GuestUserController.registerRoutes(app, buildGuestUserController);

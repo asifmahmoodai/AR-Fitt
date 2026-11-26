@@ -53,14 +53,13 @@ const LogIn: React.FC = () => {
     });
   };
   const hasErrors = Object.values(errors).some((error) => error !== false);
-  const { mutate: login } = useMutation(
+  const { mutate: login, isLoading } = useMutation(
     async () => loginService.login(email, password),
     {
       onSuccess: (res: any) => {
         dispatch(registerUserStart());
 
-        console.log("login details");
-        console.log(res.data.message);
+
 
         dispatch(setUserDetails(res.data.message));
 
@@ -82,7 +81,7 @@ const LogIn: React.FC = () => {
         }
       },
       onError: (err: any) => {
-        setError(err?.response.data.message);
+        setError(err?.response?.data?.message || "Unable to sign in. Please try again.");
       },
     }
   );
@@ -139,7 +138,7 @@ const LogIn: React.FC = () => {
               onChange={(e) => {
                 setEmail(e.target.value);
               }}
-              onErrorUpdate={() => handleErrorUpdate("email")}
+              onErrorUpdate={handleErrorUpdate("email")}
             />
           </Grid>
 
@@ -171,12 +170,13 @@ const LogIn: React.FC = () => {
             />
           </Grid>
 
+          <Link href="/forgot-password" sx={{ alignSelf: 'flex-end', mt: 1, mb: 1, fontSize: 14, fontWeight: 600 }}>Forgot password?</Link>
           <Grid
             direction="column"
             className="flex items-center justify-center w-[80%] mt-[3%] "
           >
             <Button
-              disabled={hasErrors}
+              disabled={hasErrors || isLoading}
               className={`${hasErrors ? "bg-gray-500" : "bg-primary"
                 } text-contrastText font-bold xs:w-[200px] md:w-[300px]`}
               disableElevation={true}
@@ -191,7 +191,7 @@ const LogIn: React.FC = () => {
                 authenticateUser();
               }}
             >
-              Login
+              {isLoading ? "Signing in…" : "Login"}
             </Button>
             <Button
               className="bg-white text-primary border-solid border-black border font-bold xs:w-[200px] md:w-[300px]"

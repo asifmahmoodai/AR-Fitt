@@ -421,20 +421,6 @@ export class UserController {
       (c, req, res) => c.verifyUserExistence(req, res)
     );
     router.get(
-      "/user/forgetPassword",
-      (c, req, res, next) => c.commonHeaders.addCommonHeaders(req, res, next),
-      (c, req, res, next) => c.emailValidation.validate(req, res, next),
-      (c, req, res) => c.requestPasswordReset(req, res)
-    );
-    router.post(
-      "/user/resetPassword",
-      (c, req, res, next) => c.commonHeaders.addCommonHeaders(req, res, next),
-      (c, req, res, next) =>
-        c.authServiceMiddleware.verifyToken(CommonConstants.ONLY_REGISTERED_USER_ACCESS, req, res, next),
-      (c, req, res, next) => c.userCredentialValidation.validate(req, res, next),
-      (c, req, res) => c.resetUserCredential(req, res)
-    );
-    router.get(
       "/user/requestOTP",
       (c, req, res, next) => c.commonHeaders.addCommonHeaders(req, res, next),
       (c, req, res, next) =>

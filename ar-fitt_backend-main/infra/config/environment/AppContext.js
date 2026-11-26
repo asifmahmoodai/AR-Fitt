@@ -11,6 +11,11 @@ const adminSessionsKV = new InMemoryKV();
 
 export function createAppContext(env = process.env) {
   const config = {
+    RECOMMENDATION_SERVICE_URL: env.RECOMMENDATION_SERVICE_URL || "http://127.0.0.1:5000/recommend",
+    SMTP_HOST: env.SMTP_HOST || "",
+    SMTP_PORT: env.SMTP_PORT || "465",
+    SMTP_USER: env.SMTP_USER || "",
+    SMTP_PASSWORD: env.SMTP_PASSWORD || "",
     ALLOWED_ORIGIN_URL: env.ALLOWED_ORIGIN_URL || "",
     SERVER_HOST_URL: env.SERVER_HOST_URL || "",
     FORGET_PASSWORD_URL: env.FORGET_PASSWORD_URL || "",

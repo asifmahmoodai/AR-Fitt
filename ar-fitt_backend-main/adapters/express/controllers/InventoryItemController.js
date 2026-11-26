@@ -118,8 +118,29 @@ export class InventoryItemController {
     }
   }
 
+  async fetchPublicProduct(req, res) {
+    // Public catalogue data is also readable from the site's www hostname.
+    // This endpoint never uses cookies or an Authorization header.
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    const id = req.params.id;
+    if (!id || id.length > 100 || !/^[A-Za-z0-9_-]+$/.test(id)) {
+      return res.status(400).json({ message: 'Invalid product link.' });
+    }
+    try {
+      // This catalogue lookup contains no customer or recommendation data.
+      const response = await this.fetchInventoryItemsUseCase.execute([id]);
+      const status = response?.getStatusCode();
+      if (status === 404) return res.status(404).json({ message: 'This product is no longer available.' });
+      if (status !== 200) throw new Error('Product lookup failed');
+      return res.json({ data: response.getResponseMessage().getMessage()[0] });
+    } catch {
+      return res.status(500).json({ message: 'Unable to load this product. Please try again.' });
+    }
+  }
+
   static registerRoutes(app, buildController) {
     const router = mountExpressController(app, buildController);
+    router.get('/products/:id', (c, req, res) => c.fetchPublicProduct(req, res));
     router.get(
       "/category/inventoryItems",
       (c, req, res, next) => c.commonHeaders.addCommonHeaders(req, res, next),
