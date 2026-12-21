@@ -32,8 +32,10 @@ export class CreateSubscriptionUseCase {
     const userID = user.getID();
     if (typeof userID !== "string" || !userID.trim()) return this.internalError();
 
-    const [userSubscription, subscriptionError] =
-      await this.userSubscriptionRespository.getUserSubscriptionByUserID(userID);
+    const [[userSubscription, subscriptionError], [paymentServiceUser, customerError]] = await Promise.all([
+      this.userSubscriptionRespository.getUserSubscriptionByUserID(userID),
+      this.paymentServiceUserRepository.getPaymentServiceUserByUserID(userID),
+    ]);
     if (subscriptionError) return this.internalError();
 
     // A subscription record may exist before the first invoice is paid. In
@@ -48,8 +50,6 @@ export class CreateSubscriptionUseCase {
       );
     }
 
-    const [paymentServiceUser, customerError] =
-      await this.paymentServiceUserRepository.getPaymentServiceUserByUserID(userID);
     if (customerError) return this.internalError();
 
     // Reuse the Stripe customer for renewals. The is_subscribed flag can lag
@@ -64,6 +64,19 @@ export class CreateSubscriptionUseCase {
         priceID,
         sessionParams
       );
+    if (
+      checkoutError?.code === "checkout_not_configured" ||
+      checkoutError?.type === "StripeAuthenticationError" ||
+      checkoutError?.type === "StripePermissionError"
+    ) {
+      return new APIResponse(
+        new APIResponseMessage(
+          "Subscription checkout is currently unavailable. Please try again later.",
+          "payment_checkout_unavailable"
+        ),
+        APIResponseConstants.SERVICE_UNAVAILABLE
+      );
+    }
     if (
       checkoutError?.type === "StripeInvalidRequestError" &&
       checkoutError?.code === "resource_missing" &&

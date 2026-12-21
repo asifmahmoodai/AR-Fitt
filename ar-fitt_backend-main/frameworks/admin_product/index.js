@@ -10,5 +10,5 @@ export function buildAdminProductController(appContext) {
     appContext.prisma
   );
 
-  return new AdminProductController(appContext.prisma, adminAuthMiddleware, appContext.productImagesBucket);
+  return new AdminProductController(appContext.prisma, adminAuthMiddleware, appContext.productImagesBucket, appContext.config.OPENAI_API_KEY);
 }

@@ -1,46 +1,30 @@
-import { useEffect, useState } from "react";
 import { Grid } from "@mui/material";
-import CONSTANTS from "../../utils/constants/CONSTANTS";
-import {
-  setCurrentForm,
-  setInterestCategory,
-} from "../../redux/signup/SignupActions";
+import { setInterestCategory } from "../../redux/signup/SignupActions";
 import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router-dom";
+import { getCatalogueInterest, interestCataloguePath } from "../../utils/catalogueInterests";
 import categories from "./categories.json";
+
+const plainButtonStyle = {
+  background: "none",
+  border: 0,
+  padding: 0,
+  font: "inherit",
+  color: "inherit",
+  cursor: "pointer",
+};
 
 const CategoryPage: React.FC = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-  const [clickedImages, setClickedImages] = useState<Array<string>>([]);
-
-  const handleImageClick = (categoryName: string, itemName: string) => {
-    const key = `${categoryName}-${itemName}`;
-    setClickedImages((prevState) =>
-      prevState.includes(key)
-        ? prevState.filter((imageKey) => imageKey !== key)
-        : [...prevState, key]
-    );
-
-    dispatch(setInterestCategory([...clickedImages, key]));
-  };
-  const handleNext = () => {
-    // const apparels = clickedImages.some((item) => item.includes("apparels"));
-    // const cosmetics = clickedImages.some((item) => item.includes("cosmetics"));
-    // if (apparels) {
-    //   dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BODY_SCANNING));
-    // } else if (cosmetics) {
-    //   dispatch(setCurrentForm(CONSTANTS.SIGN_UP_FACE_SCANNING));
-    // } else {
-    //   navigate("/home");
-    // }
-
-    dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BODY_SCANNING));
-    
+  const openCategory = (key: string) => {
+    const path = interestCataloguePath(key);
+    if (!path) return;
+    dispatch(setInterestCategory([key]));
+    navigate(path);
   };
 
-  useEffect(() => {});
   return (
     <Grid
       container
@@ -52,68 +36,41 @@ const CategoryPage: React.FC = () => {
         Choose Your Interests
       </Grid>
       <Grid className="font-Montserrat font-bold text-xl text-primary opacity-50 flex justify-center text-center">
-        Simply click on one or more categories that you are interested in
+        Choose one category you are interested in
       </Grid>
       <Grid container className="mt-6">
         {Object.entries(categories).map(
-          ([categoryName, items], categoryIndex) => (
+          ([categoryName, items]) => (
             <Grid
               item
               xs={12}
-              key={categoryIndex}
+              key={categoryName}
               className="w-full flex flex-wrap justify-center"
             >
-              {items.map((item, itemIndex) => {
+              {items.map((item) => {
                 const key = `${categoryName}-${item.name}`;
-                const isClicked = clickedImages.includes(key);
 
                 return (
-                  <div
-                    key={itemIndex}
-                    className="flex justify-center items-center"
-                  >
-                    <div
-                      className="pl-6 cursor-pointer"
-                      onClick={() => {
-                        handleImageClick(categoryName, item.name);
-                      }}
+                  <div key={key} className="flex justify-center items-center pl-6">
+                    <button
+                      type="button"
+                      className={categoryName === "accessories" ? "relative" : undefined}
+                      style={plainButtonStyle}
+                      onClick={() => openCategory(key)}
                     >
                       <img
                         src={item.image}
-                        alt={item.name}
-                        className={`${
-                          isClicked
-                            ? "rounded-full border-solid border-primary border-4"
-                            : "rounded-full border-solid border-transparent border-4"
-                        } xs:h-[100px] md:h-[200px]`}
+                        alt={getCatalogueInterest(key)?.name || item.name}
+                        className="rounded-full border-solid border-4 border-transparent xs:h-[100px] md:h-[200px]"
                       />
-                    </div>
+                      {categoryName === "accessories" && <span aria-hidden="true" className="absolute inset-1 flex items-center justify-center rounded-full bg-black/[.35] font-Montserrat font-bold text-white xs:text-sm md:text-xl">{item.name}</span>}
+                    </button>
                   </div>
                 );
               })}
             </Grid>
           )
         )}
-      </Grid>
-      <Grid className=" w-[100%] h-[40px] pr-[20px] flex flex-row justify-end font-Montserrat font-bold xs:text-lg md:text-2xl text-[#408589] cursor-pointer">
-        <div
-          className=" pr-[50px]"
-          onClick={() => {
-            handleNext();
-          }}
-        >
-          {" "}
-          Next
-        </div>{" "}
-        <div
-          onClick={() => {
-            dispatch(setInterestCategory([]));
-            navigate("/home");
-          }}
-        >
-          {" "}
-          Skip
-        </div>
       </Grid>
     </Grid>
   );

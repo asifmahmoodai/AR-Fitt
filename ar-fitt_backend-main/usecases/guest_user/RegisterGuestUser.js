@@ -25,28 +25,12 @@ export class RegisterGuestUserUseCase {
       gender,
       userDOB,
       true,
-      true,
+      false,
       false,
       false,
       "user"
     );
     
-    // const newGuestUser = new User(
-    //   v4(),
-    //   null,
-    //   null,
-    //   null,
-    //   null,
-    //   currentDateTime,
-    //   currentDateTime,
-    //   gender,
-    //   userDOB,
-    //   false,
-    //   false,
-    //   false,
-    //   false
-    // );
-
     const repoError = await this.userRepository.createUser(newGuestUser);
     if (repoError != null) {
       return new APIResponse(

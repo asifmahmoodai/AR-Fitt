@@ -84,10 +84,23 @@ export class OrderController {
       .setExpirationTime('30d')
       .sign(new TextEncoder().encode(this.config.SIGN_ACCESS_TOKEN_PRIVATE_KEY)) : undefined;
     const id = randomUUID();
-    const order = await this.prisma.shop_order.create({ data: {
+    const createOrder = this.prisma.shop_order.create({ data: {
       id, user_id: req.userId, customer_name, customer_email, address, phone, items, total_minor,
       events: { create: { id: randomUUID(), status: 'pending', note: 'Order placed. Awaiting confirmation.' } },
     }, include });
+    const storeIds = [...new Set(products.map(product => product.store_id).filter(Boolean))].sort();
+    const email = customer_email.toLowerCase();
+    const customer = { name: customer_name, phone, last_order_at: new Date() };
+    // Write the shopper's store relationships with the order, using the
+    // inventory owners resolved by checkout rather than values from the cart.
+    const [order] = await this.prisma.$transaction([
+      createOrder,
+      ...storeIds.map(store_id => this.prisma.store_customer.upsert({
+        where: { store_id_email: { store_id, email } },
+        create: { store_id, email, ...customer },
+        update: customer,
+      })),
+    ]);
     return res.status(201).json({ data: order, ...(guestToken ? { guestToken } : {}) });
   }
   async list(req, res, admin = false) {

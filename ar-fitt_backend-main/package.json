@@ -10,7 +10,9 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "node database_setup/deploy/PopulateData.js"
+    "db:seed": "node database_setup/deploy/PopulateData.js",
+    "db:seed:cosmetics": "node database_setup/deploy/SeedCosmetics.js",
+    "db:seed:accessories": "node database_setup/deploy/SeedAccessories.js"
   },
   "author": "",
   "license": "ISC",

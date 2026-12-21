@@ -9,7 +9,11 @@ let client;
 
 export function buildPrismaClient() {
   if (!client) {
-    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+    const poolMax = Number(process.env.DATABASE_POOL_MAX);
+    const adapter = new PrismaPg({
+      connectionString: process.env.DATABASE_URL,
+      ...(Number.isSafeInteger(poolMax) && poolMax > 0 ? { max: poolMax } : {}),
+    });
     client = new PrismaClient({ adapter });
   }
   return client;

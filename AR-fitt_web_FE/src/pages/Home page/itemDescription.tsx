@@ -1,26 +1,33 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, Grid, Stack, Typography } from '@mui/material';
-import { useDispatch, useSelector } from 'react-redux';
-import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
+import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from 'react-query';
-import { RootState } from '../../redux/rootReducer';
 import CameraPopUp from '../../components/cameraPopUp';
 import HomeNavbar from '../../components/HomePage/homeNavbar';
 import ImageSlider from '../../components/atomicComponents/imageSlider';
 import 'react-image-gallery/styles/css/image-gallery.css';
-import { setOpenCameraModule } from '../../redux/main/mainActions';
 import AddToCartButton from '../../components/atomicComponents/AddToCartButton';
 import { addToCart } from '../../redux/cart/cartActions';
 import FacebookIcon from '@mui/icons-material/Facebook';
 import TwitterIcon from '@mui/icons-material/Twitter';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import { getCatalogFit } from '../../utils/catalogFit';
 import { getProductImageUrl } from '../../utils/productImage';
 import { productPath } from '../../utils/productLink';
+import { getPersonalTryOnAccess } from '../../services/tryOn.service';
 import { getPublicProduct } from '../../services/product.service';
+
+const outfitBottomKey = 'arfitt.outfitBottomId';
 
 const ItemDescription = () => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const accessRequest = useRef<AbortController>();
+  const [checkingAccess, setCheckingAccess] = useState(false);
+  const [tryOnError, setTryOnError] = useState('');
   const { productId } = useParams();
   const [searchParams] = useSearchParams();
   // Keep previously shared /home/item?itemId= links working as well.
@@ -29,20 +36,70 @@ const ItemDescription = () => {
     enabled: Boolean(itemId), retry: false,
   });
   const product = query.data;
-  const openCameraModule = useSelector((state: RootState) => state.main.openCameraModule);
+  const productPhotos = useMemo(() => product?.itemImagesURLs
+    ?.map(image => getProductImageUrl(image.imageURL))
+    .filter((url): url is string => Boolean(url)) ?? [], [product]);
+  const modelUrl = product?.garmentModelUrl?.trim();
+  const fit = getCatalogFit(product?.categoryName, product?.name) ?? (modelUrl ? 'top' : undefined);
+  const bottomFit = fit === 'pants' || fit === 'shorts' || fit === 'skirt';
+  const [savedBottomId, setSavedBottomId] = useState(() => sessionStorage.getItem(outfitBottomKey));
+  const [tryOutfit, setTryOutfit] = useState(false);
+  const savedBottomQuery = useQuery(['public-product', savedBottomId], () => getPublicProduct(savedBottomId!), {
+    enabled: fit === 'top' && Boolean(savedBottomId), retry: false,
+  });
+  const savedBottom = savedBottomQuery.data;
+  const savedBottomFit = getCatalogFit(savedBottom?.categoryName, savedBottom?.name);
+  const bottomPhotos = useMemo(() => savedBottom?.itemImagesURLs
+    ?.map(image => getProductImageUrl(image.imageURL))
+    .filter((url): url is string => Boolean(url)) ?? [], [savedBottom]);
+  const canPair = Boolean(savedBottom && bottomPhotos.length &&
+    (savedBottomFit === 'pants' || savedBottomFit === 'shorts' || savedBottomFit === 'skirt'));
+  const [liveProduct, setLiveProduct] = useState<string>();
+  const supported = productPhotos.length > 0;
   const [addedToCart, setAddedToCart] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const images = useMemo(() => {
-    const urls = product?.itemImagesURLs?.map(image => getProductImageUrl(image.imageURL)).filter((url): url is string => Boolean(url));
-    return urls?.length ? urls : ['/assets/images/placeHolderImage.jpeg'];
-  }, [product]);
+  const images = productPhotos.length ? productPhotos : ['/assets/images/placeHolderImage.jpeg'];
   const shareUrl = product ? new URL(productPath(product.id), window.location.origin).href : '';
 
   useEffect(() => {
-    setAddedToCart(false); setCopied(false); setCopyFailed(false);
-    return () => { dispatch(setOpenCameraModule(false)); };
-  }, [dispatch, itemId]);
+    setAddedToCart(false); setCopied(false); setCopyFailed(false); setLiveProduct(undefined);
+    setCheckingAccess(false);
+    setTryOnError('');
+    return () => {
+      accessRequest.current?.abort();
+      accessRequest.current = undefined;
+    };
+  }, [itemId]);
+
+  async function openTryOn(outfit: boolean) {
+    if (!product || !supported || accessRequest.current) return;
+    const controller = new AbortController();
+    accessRequest.current = controller;
+    setCheckingAccess(true);
+    setTryOnError('');
+    try {
+      const access = await getPersonalTryOnAccess(controller.signal, true, true);
+      if (controller.signal.aborted) return;
+      if (access.outcome === 'subscribe') {
+        navigate('/signup', { state: { showSubscriptionPlans: true, plansReturnTo: location.pathname + location.search } });
+      } else if (access.outcome === 'sign_in') {
+        navigate('/login');
+      } else if (access.outcome === 'allowed') {
+        setTryOutfit(outfit);
+        setLiveProduct(product.id);
+      } else {
+        setTryOnError(access.outcome === 'verify' ? access.message : 'Live Try On is temporarily unavailable.');
+      }
+    } catch {
+      if (!controller.signal.aborted) setTryOnError('Could not check Try On access. Please try again.');
+    } finally {
+      if (!controller.signal.aborted) {
+        accessRequest.current = undefined;
+        setCheckingAccess(false);
+      }
+    }
+  }
 
   const handleAddToCart = () => {
     if (!product) return;
@@ -87,9 +144,37 @@ const ItemDescription = () => {
               {product.description && <Typography sx={{ whiteSpace: 'pre-wrap' }}>{product.description}</Typography>}
               <Typography variant="h6" fontWeight={700}>{product.price} {product.currency}</Typography>
               <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
-                <Button variant="contained" onClick={() => dispatch(setOpenCameraModule(true))}>Try on!</Button>
+                <Button variant="contained" disabled={!supported || checkingAccess}
+                  aria-describedby={supported ? undefined : 'try-on-availability'}
+                  onClick={() => void openTryOn(false)}>Try on!</Button>
+                {bottomFit && supported && <Button variant="outlined" onClick={() => {
+                  sessionStorage.setItem(outfitBottomKey, product.id);
+                  setSavedBottomId(product.id);
+                }}>{savedBottomId === product.id ? 'Saved for outfit' : 'Save for outfit'}</Button>}
+                {fit === 'top' && canPair && <Button variant="outlined" disabled={!supported || checkingAccess}
+                  onClick={() => void openTryOn(true)}>
+                  Try on outfit
+                </Button>}
                 <AddToCartButton onClick={handleAddToCart}>Add to Cart</AddToCartButton>
               </Stack>
+
+              {bottomFit && savedBottomId === product.id && <Typography variant="body2" color="text.secondary">
+                Open a shirt to try it on with these bottoms.
+              </Typography>}
+              {fit === 'top' && savedBottomId && <Stack direction="row" alignItems="center" spacing={1}>
+                <Typography variant="body2" color="text.secondary">
+                  {canPair ? ('Saved bottoms: ' + savedBottom?.name) : savedBottomQuery.isLoading
+                    ? 'Loading saved bottoms...' : 'Saved bottoms are unavailable.'}
+                </Typography>
+                <Button onClick={() => {
+                  sessionStorage.removeItem(outfitBottomKey);
+                  setSavedBottomId(null);
+                }}>Clear</Button>
+              </Stack>}
+              {tryOnError && <Alert severity="warning">{tryOnError}</Alert>}
+              {!supported && <Typography id="try-on-availability" variant="body2" color="text.secondary" role="status">
+                Try On needs a saved product photo.
+              </Typography>}
               {Boolean(product.itemSizes?.length) && <Box><Typography gutterBottom>Available sizes</Typography><Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>{product.itemSizes?.map(size => <Chip key={size.id} label={size.size} variant="outlined" />)}</Stack></Box>}
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={handleCopy}>Copy link</Button>
@@ -100,7 +185,12 @@ const ItemDescription = () => {
             </Stack>
           </Grid>
         </Grid>
-        {openCameraModule && <CameraPopUp open={openCameraModule} lensId={product.lensId} onClose={() => dispatch(setOpenCameraModule(false))} />}
+        {liveProduct === product.id && supported && (
+          <CameraPopUp key={product.id} open cloudProductId={product.id} photos={productPhotos} fit={fit}
+            productCategory={product.categoryName} bottomPhotos={tryOutfit ? bottomPhotos : undefined}
+            productName={tryOutfit ? product.name + ' outfit' : product.name}
+            onClose={() => setLiveProduct(undefined)} />
+        )}
       </>}
     </Grid>
   </Box>;

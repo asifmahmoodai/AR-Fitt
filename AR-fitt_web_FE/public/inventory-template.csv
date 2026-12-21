@@ -1,0 +1,4 @@
+sku,name,brand,price,currency,quantity,category,image_url
+DEMO-TEE-001,Classic Cotton T-Shirt,Demo Apparel,19.95,GBP,25,T-Shirts,http://localhost:3000/product_images/1.jpg
+DEMO-TEE-002,Relaxed Fit T-Shirt,Demo Apparel,24.50,GBP,15,T-Shirts,http://localhost:3000/product_images/2.jpg
+DEMO-TEE-003,"Everyday Tee, Navy",Demo Apparel,21.00,GBP,8,T-Shirts,http://localhost:3000/product_images/3.jpg

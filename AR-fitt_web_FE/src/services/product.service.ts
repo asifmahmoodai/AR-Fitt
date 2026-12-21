@@ -2,12 +2,20 @@ export interface PublicProduct {
   id: string;
   name: string;
   brand: string;
+  categoryName?: string;
   description?: string | null;
   price: string;
   currency: string;
   lensId: string;
+  garmentModelUrl?: string | null;
   itemImagesURLs?: { id: string; imageURL: string }[] | null;
+  itemColors?: { colorHex?: string | null }[] | null;
   itemSizes?: { id: string; size: string }[] | null;
+}
+
+export function getProductSwatch(product?: PublicProduct) {
+  return product?.itemColors?.map(swatch => swatch.colorHex?.trim())
+    .find(hex => hex && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex));
 }
 
 export async function getPublicProduct(id: string): Promise<PublicProduct> {

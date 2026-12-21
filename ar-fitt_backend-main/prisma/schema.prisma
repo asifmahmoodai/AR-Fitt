@@ -22,6 +22,14 @@ model user {
   created_at DateTime
   modified_at DateTime @updatedAt
   role String @default("user")
+  try_on_trial try_on_trial?
+}
+
+model try_on_trial {
+  user_id String @id
+  uses    Int    @default(0)
+  limit   Int    @default(3)
+  owner   user   @relation(fields: [user_id], references: [id], onDelete: Cascade)
 }
 
 model user_body_matrix {
@@ -90,6 +98,41 @@ model inventory_category {
   items inventory_item[]
 }
 
+model store {
+  id String @id @default(uuid())
+  name String
+  website String?
+  inventory_key_hash String?
+  login_email String? @unique
+  login_password_hash String?
+  login_version String?
+  items inventory_item[]
+  sessions store_session[]
+  customers store_customer[]
+}
+
+model store_session {
+  token_hash String @id
+  store_id String
+  login_version String
+  expires_at DateTime
+  store store @relation(fields: [store_id], references: [id], onDelete: Cascade)
+
+  @@index([store_id, expires_at])
+}
+
+model store_customer {
+  store_id String
+  email String
+  name String
+  phone String
+  last_order_at DateTime
+  store store @relation(fields: [store_id], references: [id], onDelete: Restrict)
+
+  @@id([store_id, email])
+  @@index([store_id, last_order_at, email])
+}
+
 model inventory_item {
   id String @id
   category_id String
@@ -100,6 +143,12 @@ model inventory_item {
   description String?
   lens_id String
   gender String?
+  store_id String?
+  sku String?
+  quantity Int @default(0)
+  store store? @relation(fields: [store_id], references: [id], onDelete: Restrict)
+  @@unique([store_id, sku])
+  @@index([store_id, id])
   
   // Relations
   category inventory_category @relation(fields: [category_id], references: [id])
@@ -209,4 +258,15 @@ model shop_order_event {
   created_at DateTime @default(now())
   order shop_order @relation(fields: [order_id], references: [id], onDelete: Cascade)
   @@index([order_id, created_at])
+}
+
+model try_on_meter_session {
+  id          String   @id
+  subject     String
+  started_at  DateTime @default(now()) @db.Timestamptz
+  provider_id String?
+  reserved_ms Int
+  used_ms     Int?
+
+  @@index([subject, started_at], map: "try_on_meter_subject_started")
 }

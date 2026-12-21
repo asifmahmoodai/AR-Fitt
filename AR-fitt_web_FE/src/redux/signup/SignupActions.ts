@@ -137,7 +137,7 @@ export const registerUserStartAsync = (
   return (dispatch: reduxDispatch<AnyAction>) => {
     dispatch(setErrorMessage(null));
 
-    axios
+    return axios
       .post(`${URLS.registerUser}`, payload)
       .then((response) => {
         console.log("signup response", response.data);
@@ -151,10 +151,11 @@ export const registerUserStartAsync = (
         // Check if response.data.message exists before accessing it
         const userData = response.data.message || response.data;
         dispatch(setUserDetails(userData));
+        dispatch(setGuestDetails({}));
         
-        // Skip OTP verification and go directly to subscription plans
         dispatch(registerUserSuccess(payload));
-        dispatch(setCurrentForm(CONSTANTS.SIGN_UP_SUBSCRIPTION));
+        dispatch(setCurrentForm(userData.isVerified ? CONSTANTS.SIGN_UP_BASIC_INFO : CONSTANTS.SIGN_UP_OTP_VERIFICATION));
+        return userData;
       })
       .catch((error: AxiosError | any) => {
         const errorMessage = error?.response?.data?.message || error?.message || "Signup Failed";

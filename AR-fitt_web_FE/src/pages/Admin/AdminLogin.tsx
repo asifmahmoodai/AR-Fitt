@@ -57,6 +57,7 @@ const AdminLogin: React.FC = () => {
               <Button component="a" href="/forgot-password?admin=1" sx={{ alignSelf: "flex-end" }}>Forgot password?</Button>
               <Button type="submit" fullWidth variant="contained" size="large" disabled={loading} endIcon={!loading && <ArrowForwardRounded />} sx={{ py: 1.75 }}>{loading ? <CircularProgress size={22} color="inherit" aria-label="Signing in" /> : 'Sign in'}</Button>
             </Stack>
+            <Button component="a" href="/store" sx={{ mt: 3 }}>Store sign-in</Button>
             <Button component="a" href="/" sx={{ mt: 3, color: 'text.secondary', pl: 0 }}>Back to website</Button>
           </Box>
         </Box>

@@ -7,12 +7,27 @@
 
   {
     "name": "Apparel",
-    "link": "/home/suggestion?type=Apparel",
+    "link": "/home/catalogue?type=Apparel",
     "type": "link"
   },
   {
     "name": "Cosmetics",
-    "link": "/home/suggestion?type=Cosmetics",
+    "link": "/home/catalogue?type=Cosmetics",
+    "type": "link"
+  },
+  {
+    "name": "Jewelry",
+    "link": "/home/catalogue?type=Jewelry",
+    "type": "link"
+  },
+  {
+    "name": "Glasses",
+    "link": "/home/catalogue?type=Glasses",
+    "type": "link"
+  },
+  {
+    "name": "Personal Try On",
+    "link": "/home/personal-try-on",
     "type": "link"
   },
   {

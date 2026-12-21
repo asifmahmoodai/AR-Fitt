@@ -7,6 +7,7 @@ import rootReducer from '../redux/rootReducer';
 import { setUserDetails } from '../redux/signup/SignupActions';
 import signupService from '../services/signup.service';
 import SignUpCamera from './signUpCamera';
+import { interestCataloguePath } from '../utils/catalogueInterests';
 const mockNavigate = jest.fn();
 jest.mock('axios', () => ({ __esModule: true, default: {} }));
 jest.mock('../services/ai.service', () => ({ __esModule: true, default: {} }));
@@ -39,5 +40,51 @@ test('a failed scan clears the spinner, keeps the photo and allows a successful 
   (signupService.storeImage as jest.Mock).mockResolvedValueOnce({ data: { id: 'scan-user', email: 'scan@example.com', isBodyScanned: true, recommendedCategory: { id: 'shirts', name: 'Casual Shirts' } } });
   fireEvent.click(screen.getByText('Confirm photo'));
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/home/suggestion?type=Apparel&categoryId=shirts&categoryName=Casual+Shirts'));
+  query.clear(); errors.mockRestore();
+});
+
+test.each([
+  ['apparels-Jeans', '/home/suggestion?type=Apparel&interest=apparels-Jeans'],
+  ['cosmetics-Lipstick', '/home/suggestion?type=Cosmetics&interest=cosmetics-Lipstick'],
+])('a completed scan returns to %s even when the scan recommends another category', async (interest, expectedPath) => {
+  mockNavigate.mockClear();
+  const store = createStore(rootReducer);
+  store.dispatch(setUserDetails({ id: 'scan-user', email: 'scan@example.com', isBodyScanned: false }));
+  const query = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  (signupService.storeImage as jest.Mock).mockResolvedValueOnce({ data: {
+    recommendedCategory: { id: 'jackets', name: 'Jackets' },
+  } });
+  const resultsPath = interestCataloguePath(interest);
+  render(<Provider store={store}><QueryClientProvider client={query}>
+    <SignUpCamera type="body" cataloguePath={resultsPath} />
+  </QueryClientProvider></Provider>);
+
+  fireEvent.click(screen.getByText('Capture photo'));
+  fireEvent.click(screen.getByText('Capture photo'));
+  fireEvent.click(screen.getByText('Confirm photo'));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(
+    expectedPath, { replace: true },
+  ));
+  query.clear();
+});
+
+test('a body scan saved elsewhere opens Apparel picks instead of displaying the duplicate-scan error', async () => {
+  mockNavigate.mockClear();
+  const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const store = createStore(rootReducer);
+  store.dispatch(setUserDetails({ id: 'scan-user', email: 'scan@example.com', isBodyScanned: false }));
+  const query = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  (signupService.storeImage as jest.Mock).mockRejectedValueOnce({ response: {
+    status: 409, data: { message: 'You already have a saved body scan.' },
+  } });
+  render(<Provider store={store}><QueryClientProvider client={query}>
+    <SignUpCamera type="body" />
+  </QueryClientProvider></Provider>);
+
+  fireEvent.click(screen.getByText('Capture photo'));
+  fireEvent.click(screen.getByText('Capture photo'));
+  fireEvent.click(screen.getByText('Confirm photo'));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/home/suggestion?type=Apparel', { replace: true }));
+  expect(store.getState().signup.errorMessage).toBeNull();
   query.clear(); errors.mockRestore();
 });

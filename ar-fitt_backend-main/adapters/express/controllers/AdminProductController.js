@@ -1,9 +1,17 @@
+import { cleanProductImage, ProductImageCleanupError } from "../../../infra/utils/cleanProductImage.js";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import Joi from "joi";
+import { hashPassword } from "../../../middleware/crypto/passwordHashing.js";
 import { v4 as uuidv4 } from "uuid";
 import { mountExpressController } from "../../hono/expressCompat.js";
 import { CommonConstants } from "../../../infra/utils/common/Constants.js";
 
-const ALLOWED_IMAGE_EXTENSIONS = /jpeg|jpg|png|gif|webp/;
+const ALLOWED_IMAGE_EXTENSIONS = /^\.(jpeg|jpg|png|webp)$/i;
+const ALLOWED_IMAGE_TYPES = /^image\/(jpeg|png|webp)$/i;
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB, matches the old multer limit
+
+const STORE_FIELDS = { id: true, name: true, website: true };
+const hashInventoryKey = key => createHash("sha256").update(key).digest("hex");
 
 const PRODUCT_INCLUDE = {
   category: {
@@ -14,6 +22,7 @@ const PRODUCT_INCLUDE = {
       type: true,
     },
   },
+  store: { select: STORE_FIELDS },
   colors: true,
   sizes: true,
   // Deliberately NOT including the `images` relation (inventory_item_image,
@@ -24,27 +33,63 @@ const PRODUCT_INCLUDE = {
   imageUrls: true,
 };
 
+const stockSchema = Joi.object({
+  storeId: Joi.string().trim().max(100).allow(null),
+  sku: Joi.string().trim().max(120).allow(null),
+  quantity: Joi.number().integer().min(0).max(2147483647),
+});
+
+const importSchema = Joi.object({
+  category: Joi.string().trim().max(150),
+  imageUrl: Joi.string().trim().uri({ scheme: ["http", "https"] }).max(2048),
+  sku: Joi.string().trim().max(120).required(),
+  name: Joi.string().trim().max(250).required(),
+  brand: Joi.string().trim().max(250).required(),
+  price: Joi.string().trim().pattern(/^\d{1,12}(\.\d{1,2})?$/).required(),
+  currency: Joi.string().trim().uppercase().length(3).pattern(/^[A-Z]+$/).required(),
+  quantity: Joi.number().integer().min(0).max(2147483647).required(),
+});
+
+function readStock(body) {
+  const { storeId, sku, quantity } = body;
+  const { error, value } = stockSchema.validate({ storeId, sku, quantity });
+  if (error) throw error;
+  return { store_id: value.storeId, sku: value.sku, quantity: value.quantity };
+}
+
+function sendInventoryError(res, error) {
+  if (error.code === "P2002") return res.status(409).json({ message: "This SKU already exists in the selected store." });
+  if (error.code === "P2003") return res.status(409).json({ message: "The record is in use, or a selected store or category no longer exists." });
+  if (error.code === "P2025") return res.status(404).json({ message: "Record not found." });
+  if (error.isJoi) return res.status(400).json({ message: error.message });
+  console.error("Admin inventory operation failed:", error);
+  return res.status(500).json({ message: "Inventory operation failed." });
+}
+
 function fileExtension(filename) {
   const idx = filename.lastIndexOf(".");
   return idx === -1 ? "" : filename.slice(idx).toLowerCase();
 }
 
 export class AdminProductController {
-  constructor(prisma, adminAuthMiddleware, productImagesBucket) {
+  constructor(prisma, adminAuthMiddleware, productImagesBucket, openAIKey) {
     this.prisma = prisma;
     this.adminAuthMiddleware = adminAuthMiddleware;
     this.productImagesBucket = productImagesBucket;
+    this.openAIKey = openAIKey;
   }
 
   // Get all products with category information
   async getAllProducts(req, res) {
+    res.set("Cache-Control", "no-store");
     try {
-      const products = await this.prisma.inventory_item.findMany({
+      // Load the related records on one database connection.
+      const products = await this.prisma.$transaction(tx => tx.inventory_item.findMany({
         include: PRODUCT_INCLUDE,
         orderBy: {
           id: "asc",
         },
-      });
+      }));
 
       res.status(200).json({
         status: CommonConstants.SUCCESS_STATUS,
@@ -64,10 +109,10 @@ export class AdminProductController {
   async getProductById(req, res) {
     try {
       const { id } = req.params;
-      const product = await this.prisma.inventory_item.findUnique({
+      const product = await this.prisma.$transaction(tx => tx.inventory_item.findUnique({
         where: { id },
         include: PRODUCT_INCLUDE,
-      });
+      }));
 
       if (!product) {
         return res.status(404).json({
@@ -90,78 +135,169 @@ export class AdminProductController {
     }
   }
 
-  // Create new product
+  async listStores(req, res) {
+    res.set("Cache-Control", "no-store");
+    try {
+      const stores = await this.prisma.store.findMany({
+        select: { ...STORE_FIELDS, inventory_key_hash: true, login_email: true, _count: { select: { items: true, customers: true } } },
+        orderBy: { name: "asc" },
+      });
+      const data = stores.map(({ inventory_key_hash, login_email, ...store }) => ({
+        ...store, hasInventoryKey: !!inventory_key_hash, loginEmail: login_email,
+      }));
+      res.status(200).json({ data });
+    } catch (error) {
+      sendInventoryError(res, error);
+    }
+  }
+
+  async saveStore(req, res) {
+    try {
+      const { loginEmail, password, disableLogin, ...data } = Joi.attempt(req.body, Joi.object({
+        name: Joi.string().trim().max(150).required(),
+        website: Joi.string().trim().uri({ scheme: ["http", "https"] }).max(2048).allow(null),
+        loginEmail: Joi.string().trim().lowercase().email({ tlds: { allow: false } }).max(254),
+        password: Joi.string().min(12).max(128),
+        disableLogin: Joi.boolean(),
+      }).and("loginEmail", "password").oxor("disableLogin", "password"));
+
+      if (password) {
+        data.login_email = loginEmail;
+        data.login_password_hash = await hashPassword(password);
+        data.login_version = uuidv4();
+      } else if (disableLogin) {
+        data.login_email = null;
+        data.login_password_hash = null;
+        data.login_version = null;
+      }
+      const store = req.params.id
+        ? await this.prisma.store.update({ where: { id: req.params.id }, data, select: STORE_FIELDS })
+        : await this.prisma.store.create({ data, select: STORE_FIELDS });
+      res.status(req.params.id ? 200 : 201).json({ data: store });
+    } catch (error) {
+      if (error.code === "P2002") return res.status(409).json({ message: "This email is already used for a store login." });
+      if (error.isJoi && error.details.some(detail => detail.path.includes("password"))) {
+        return res.status(400).json({ message: "Use a password with 12 to 128 characters." });
+      }
+      sendInventoryError(res, error);
+    }
+  }
+
+  async deleteStore(req, res) {
+    try {
+      await this.prisma.store.delete({ where: { id: req.params.id } });
+      res.status(204).end();
+    } catch (error) {
+      sendInventoryError(res, error);
+    }
+  }
+
+  async setInventoryKey(req, res) {
+    try {
+      const key = req.raw.method === "DELETE" ? null : randomBytes(32).toString("hex");
+      await this.prisma.store.update({
+        where: { id: req.params.id },
+        data: { inventory_key_hash: key ? hashInventoryKey(key) : null },
+        select: { id: true },
+      });
+      res.set("Cache-Control", "no-store");
+      res.status(200).json({ data: { key } });
+    } catch (error) {
+      sendInventoryError(res, error);
+    }
+  }
+
+  async importFromStore(req, res) {
+    try {
+      const key = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization ?? "")?.[1];
+      if (!key) return res.status(401).json({ message: "Valid store inventory key required." });
+      const store = await this.prisma.store.findUnique({
+        where: { id: req.params.id },
+        select: { inventory_key_hash: true },
+      });
+      if (!store?.inventory_key_hash || !timingSafeEqual(
+        Buffer.from(store.inventory_key_hash, "hex"),
+        Buffer.from(hashInventoryKey(key), "hex"),
+      )) {
+        return res.status(401).json({ message: "Valid store inventory key required." });
+      }
+      await this.importInventory(req, res);
+    } catch (error) {
+      sendInventoryError(res, error);
+    }
+  }
+
+  async importInventory(req, res, storeId = req.params.id) {
+    try {
+      const { categoryId, rows } = Joi.attempt(req.body, Joi.object({
+        categoryId: Joi.string().trim().max(100),
+        rows: Joi.array().items(importSchema).min(1).max(500).unique("sku").required(),
+      }), { abortEarly: false });
+      const [store, categories] = await Promise.all([
+        this.prisma.store.findUnique({ where: { id: storeId }, select: { id: true } }),
+        this.prisma.inventory_category.findMany({ select: { id: true, name: true } }),
+      ]);
+      if (!store) return res.status(404).json({ message: "Store not found." });
+
+      const byId = new Map(categories.map(category => [category.id, category.id]));
+      const byName = new Map();
+      for (const category of categories) {
+        const name = category.name.trim().toLowerCase();
+        byName.set(name, byName.has(name) ? null : category.id);
+      }
+
+      const items = [];
+      for (const [index, { sku, category, imageUrl, ...product }] of rows.entries()) {
+        const id = category
+          ? byId.get(category) ?? byName.get(category.toLowerCase())
+          : byId.get(categoryId);
+        if (!id) {
+          const message = id === null
+            ? `Product row ${index + 1}: category "${category}" is ambiguous. Use the category ID.`
+            : `Product row ${index + 1}: enter an existing category name or ID.`;
+          return res.status(400).json({ message });
+        }
+        items.push({ sku, imageUrl, data: { ...product, category_id: id } });
+      }
+
+      items.sort((left, right) => left.sku.localeCompare(right.sku));
+      await this.prisma.$transaction(items.map(({ sku, imageUrl, data }) => {
+        const image = imageUrl ? { id: uuidv4(), image_url: imageUrl } : undefined;
+        return this.prisma.inventory_item.upsert({
+          where: { store_id_sku: { store_id: storeId, sku } },
+          create: {
+            id: uuidv4(), store_id: storeId, sku, lens_id: "", ...data,
+            imageUrls: image && { create: image },
+          },
+          update: { ...data, imageUrls: image && { deleteMany: {}, create: image } },
+        });
+      }));
+      res.status(200).json({ data: { imported: items.length } });
+    } catch (error) {
+      sendInventoryError(res, error);
+    }
+  }
+
   async createProduct(req, res) {
     try {
-      const { categoryId, name, brand, price, currency, description, lensId, colors, sizes, imageUrls, gender } =
-        req.body;
-
-      // Create the product
-      const newProduct = await this.prisma.inventory_item.create({
+      const { categoryId, name, brand, price, currency, description, lensId, colors, sizes, imageUrls, gender } = req.body;
+      const data = await this.prisma.inventory_item.create({
         data: {
           id: uuidv4(),
           category_id: categoryId,
-          name,
-          brand,
-          price,
-          currency,
-          description,
-          lens_id: lensId,
+          name, brand, price, currency, description,
+          lens_id: lensId ?? "",
           gender: gender || null,
+          ...readStock(req.body),
+          colors: colors && { create: colors.map(({ color, colorHex }) => ({ id: uuidv4(), color, color_hex: colorHex })) },
+          sizes: sizes && { create: sizes.map(size => ({ id: uuidv4(), size })) },
+          imageUrls: imageUrls && { create: imageUrls.map(image_url => ({ id: uuidv4(), image_url })) },
         },
-      });
-
-      // Add colors if provided
-      if (colors && colors.length > 0) {
-        await this.prisma.inventory_item_color.createMany({
-          data: colors.map((color) => ({
-            id: uuidv4(),
-            item_id: newProduct.id,
-            color: color.color,
-            color_hex: color.colorHex,
-          })),
-        });
-      }
-
-      // Add sizes if provided
-      if (sizes && sizes.length > 0) {
-        await this.prisma.inventory_item_size.createMany({
-          data: sizes.map((size) => ({
-            id: uuidv4(),
-            item_id: newProduct.id,
-            size,
-          })),
-        });
-      }
-
-      // Add image URLs if provided
-      if (imageUrls && imageUrls.length > 0) {
-        await this.prisma.inventory_item_image_url.createMany({
-          data: imageUrls.map((url) => ({
-            id: uuidv4(),
-            item_id: newProduct.id,
-            image_url: url,
-          })),
-        });
-      }
-
-      // Fetch the complete product with relations
-      const completeProduct = await this.prisma.inventory_item.findUnique({
-        where: { id: newProduct.id },
         include: PRODUCT_INCLUDE,
       });
-
-      res.status(201).json({
-        status: CommonConstants.SUCCESS_STATUS,
-        data: completeProduct,
-        message: "Product created successfully",
-      });
+      res.status(201).json({ status: CommonConstants.SUCCESS_STATUS, data });
     } catch (error) {
-      console.error("Error creating product:", error);
-      res.status(500).json({
-        status: CommonConstants.FAILURE_STATUS,
-        message: "Internal server error",
-      });
+      sendInventoryError(res, error);
     }
   }
 
@@ -172,82 +308,18 @@ export class AdminProductController {
       const { categoryId, name, brand, price, currency, description, lensId, colors, sizes, imageUrls, gender } =
         req.body;
 
-      // Update the product
-      await this.prisma.inventory_item.update({
+      const completeProduct = await this.prisma.inventory_item.update({
         where: { id },
         data: {
           category_id: categoryId,
-          name,
-          brand,
-          price,
-          currency,
-          description,
+          name, brand, price, currency, description,
           lens_id: lensId,
           gender: gender || null,
+          ...readStock(req.body),
+          colors: colors && { deleteMany: {}, create: colors.map(({ color, colorHex }) => ({ id: uuidv4(), color, color_hex: colorHex })) },
+          sizes: sizes && { deleteMany: {}, create: sizes.map(size => ({ id: uuidv4(), size })) },
+          imageUrls: imageUrls && { deleteMany: {}, create: imageUrls.map(image_url => ({ id: uuidv4(), image_url })) },
         },
-      });
-
-      // Update colors if provided
-      if (colors) {
-        // Delete existing colors
-        await this.prisma.inventory_item_color.deleteMany({
-          where: { item_id: id },
-        });
-
-        // Add new colors
-        if (colors.length > 0) {
-          await this.prisma.inventory_item_color.createMany({
-            data: colors.map((color) => ({
-              id: uuidv4(),
-              item_id: id,
-              color: color.color,
-              color_hex: color.colorHex,
-            })),
-          });
-        }
-      }
-
-      // Update sizes if provided
-      if (sizes) {
-        // Delete existing sizes
-        await this.prisma.inventory_item_size.deleteMany({
-          where: { item_id: id },
-        });
-
-        // Add new sizes
-        if (sizes.length > 0) {
-          await this.prisma.inventory_item_size.createMany({
-            data: sizes.map((size) => ({
-              id: uuidv4(),
-              item_id: id,
-              size,
-            })),
-          });
-        }
-      }
-
-      // Update image URLs if provided
-      if (imageUrls) {
-        // Delete existing image URLs
-        await this.prisma.inventory_item_image_url.deleteMany({
-          where: { item_id: id },
-        });
-
-        // Add new image URLs
-        if (imageUrls.length > 0) {
-          await this.prisma.inventory_item_image_url.createMany({
-            data: imageUrls.map((url) => ({
-              id: uuidv4(),
-              item_id: id,
-              image_url: url,
-            })),
-          });
-        }
-      }
-
-      // Fetch the complete updated product
-      const completeProduct = await this.prisma.inventory_item.findUnique({
-        where: { id },
         include: PRODUCT_INCLUDE,
       });
 
@@ -257,11 +329,7 @@ export class AdminProductController {
         message: "Product updated successfully",
       });
     } catch (error) {
-      console.error("Error updating product:", error);
-      res.status(500).json({
-        status: CommonConstants.FAILURE_STATUS,
-        message: "Internal server error",
-      });
+      sendInventoryError(res, error);
     }
   }
 
@@ -270,50 +338,20 @@ export class AdminProductController {
     try {
       const { id } = req.params;
 
-      // Check if product exists
-      const existingProduct = await this.prisma.inventory_item.findUnique({
-        where: { id },
-      });
-
-      if (!existingProduct) {
-        return res.status(404).json({
-          status: CommonConstants.FAILURE_STATUS,
-          message: "Product not found",
-        });
-      }
-
-      // Delete related records first
-      await this.prisma.inventory_item_color.deleteMany({
-        where: { item_id: id },
-      });
-
-      await this.prisma.inventory_item_size.deleteMany({
-        where: { item_id: id },
-      });
-
-      await this.prisma.inventory_item_image_url.deleteMany({
-        where: { item_id: id },
-      });
-
-      await this.prisma.inventory_item_image.deleteMany({
-        where: { item_id: id },
-      });
-
-      // Delete the product
-      await this.prisma.inventory_item.delete({
-        where: { id },
-      });
+      await this.prisma.$transaction([
+        this.prisma.inventory_item_color.deleteMany({ where: { item_id: id } }),
+        this.prisma.inventory_item_size.deleteMany({ where: { item_id: id } }),
+        this.prisma.inventory_item_image_url.deleteMany({ where: { item_id: id } }),
+        this.prisma.inventory_item_image.deleteMany({ where: { item_id: id } }),
+        this.prisma.inventory_item.delete({ where: { id } }),
+      ]);
 
       res.status(200).json({
         status: CommonConstants.SUCCESS_STATUS,
         message: "Product deleted successfully",
       });
     } catch (error) {
-      console.error("Error deleting product:", error);
-      res.status(500).json({
-        status: CommonConstants.FAILURE_STATUS,
-        message: "Internal server error",
-      });
+      sendInventoryError(res, error);
     }
   }
 
@@ -336,7 +374,7 @@ export class AdminProductController {
 
       const extension = fileExtension(file.name || "");
       const extnameOk = ALLOWED_IMAGE_EXTENSIONS.test(extension);
-      const mimetypeOk = ALLOWED_IMAGE_EXTENSIONS.test(file.type || "");
+      const mimetypeOk = ALLOWED_IMAGE_TYPES.test(file.type || "");
 
       if (!extnameOk || !mimetypeOk) {
         return res.status(400).json({
@@ -355,6 +393,7 @@ export class AdminProductController {
       // Check if product exists
       const product = await this.prisma.inventory_item.findUnique({
         where: { id },
+        select: { name: true, category: { select: { name: true } } },
       });
 
       if (!product) {
@@ -364,36 +403,25 @@ export class AdminProductController {
         });
       }
 
-      // Delete existing image if any
-      const existingImage = await this.prisma.inventory_item_image_url.findFirst({
-        where: { item_id: id },
-      });
+      const image = await cleanProductImage(Buffer.from(await file.arrayBuffer()), this.openAIKey, req.raw.signal, false, product);
+      if (req.raw.signal.aborted) return res.status(408).json({ message: "Image upload was cancelled." });
+      const existingImage = await this.prisma.inventory_item_image_url.findFirst({ where: { item_id: id } });
+      const objectKey = uuidv4() + ".webp";
+      await this.productImagesBucket.put(objectKey, image, { httpMetadata: { contentType: "image/webp" } });
 
-      if (existingImage) {
-        await this.productImagesBucket.delete(existingImage.image_url);
-
-        // Delete the database record
-        await this.prisma.inventory_item_image_url.delete({
-          where: { id: existingImage.id },
-        });
+      let newImage;
+      try {
+        newImage = existingImage
+          ? await this.prisma.inventory_item_image_url.update({
+              where: { id: existingImage.id, image_url: existingImage.image_url },
+              data: { image_url: objectKey },
+            })
+          : await this.prisma.inventory_item_image_url.create({ data: { id: uuidv4(), item_id: id, image_url: objectKey } });
+      } catch (error) {
+        await this.productImagesBucket.delete(objectKey).catch(() => {});
+        throw error;
       }
-
-      // Generate a unique R2 object key (mirrors the old unique-filename scheme)
-      const objectKey = `${Date.now()}-${Math.round(Math.random() * 1e9)}${extension}`;
-      const fileBytes = await file.arrayBuffer();
-      await this.productImagesBucket.put(objectKey, fileBytes, {
-        httpMetadata: { contentType: file.type },
-      });
-
-      // Create new image record — stores the bare R2 object key (see
-      // GET /product_images/:key below for how it's resolved back to bytes)
-      const newImage = await this.prisma.inventory_item_image_url.create({
-        data: {
-          id: uuidv4(),
-          item_id: id,
-          image_url: objectKey,
-        },
-      });
+      if (existingImage) await this.productImagesBucket.delete(existingImage.image_url).catch(() => {});
 
       res.status(200).json({
         status: CommonConstants.SUCCESS_STATUS,
@@ -401,6 +429,9 @@ export class AdminProductController {
         message: "Image uploaded successfully",
       });
     } catch (error) {
+      if (error instanceof ProductImageCleanupError) {
+        return res.status(error.status).json({ status: CommonConstants.FAILURE_STATUS, message: error.message });
+      }
       console.error("Error uploading image:", error);
       res.status(500).json({
         status: CommonConstants.FAILURE_STATUS,
@@ -477,11 +508,22 @@ export class AdminProductController {
   static registerRoutes(app, buildController) {
     const router = mountExpressController(app, buildController);
 
+    const verifyAdmin = (c, req, res, next) => c.adminAuthMiddleware.verifyAdminToken(req, res, next);
+    router.get("/admin/stores", verifyAdmin, (c, req, res) => c.listStores(req, res));
+    router.post("/admin/stores", verifyAdmin, (c, req, res) => c.saveStore(req, res));
+    router.put("/admin/stores/:id", verifyAdmin, (c, req, res) => c.saveStore(req, res));
+    router.delete("/admin/stores/:id", verifyAdmin, (c, req, res) => c.deleteStore(req, res));
+    router.post("/admin/stores/:id/inventory/import", verifyAdmin, (c, req, res) => c.importInventory(req, res));
+    router.post("/admin/stores/:id/inventory-key", verifyAdmin, (c, req, res) => c.setInventoryKey(req, res));
+    router.delete("/admin/stores/:id/inventory-key", verifyAdmin, (c, req, res) => c.setInventoryKey(req, res));
+    router.post("/stores/:id/inventory/import", (c, req, res) => c.importFromStore(req, res));
+
+
     // NOTE: admin-token auth is intentionally disabled on this route in the
     // original Express code too (left commented out there) — preserved as-is.
     router.get(
       "/admin/products",
-      // (c, req, res, next) => c.adminAuthMiddleware.verifyAdminToken(req, res, next),
+      verifyAdmin,
       (c, req, res) => c.getAllProducts(req, res)
     );
 

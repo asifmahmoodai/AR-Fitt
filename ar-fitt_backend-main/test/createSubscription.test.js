@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CreateSubscriptionUseCase } from "../usecases/payment/CreateSubscription.js";
 import { PaymentController } from "../adapters/express/controllers/PaymentController.js";
+import { PaymentServiceAdapter } from "../adapters/payment_service/PaymentServiceAdapter.js";
 import { SubscriptionValidation } from "../middleware/data_validation/SubscriptionValidation.js";
 import { Headers } from "../middleware/common/headers.js";
 import { Hono } from "hono";
@@ -67,6 +68,18 @@ test("obsolete price IDs return a useful client error", async () => {
   assert.equal(response.getResponseMessage().messageCode, "invalid_subscription_price");
 });
 
+test("missing Stripe configuration stops checkout before contacting Stripe", async () => {
+  const adapter = new PaymentServiceAdapter({ PAYMENT_SERVICE_API_KEY: "" });
+  adapter.stripe.checkout.sessions.create = () => {
+    assert.fail("Checkout contacted Stripe without billing credentials");
+  };
+  const checkoutResult = await adapter.createCheckoutSession("user-1", "price_123", {});
+  const { useCase } = buildUseCase({ checkoutResult });
+  const response = await useCase.execute("member@example.com", "price_123");
+  assert.equal(response.getStatusCode(), 503);
+  assert.equal(response.getResponseMessage().messageCode, "payment_checkout_unavailable");
+});
+
 test("POST route rejects invalid checkout input before querying the user", async () => {
   const app = new Hono();
   app.use("*", async (c, next) => {
@@ -86,4 +99,27 @@ test("POST route rejects invalid checkout input before querying the user", async
   });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).messageCode, "invalid_data_in_request");
+});
+
+
+test("hosted checkout applies ARFitt branding and returns to subscription plans", async () => {
+  const adapter = new PaymentServiceAdapter({
+    PAYMENT_SERVICE_API_KEY: "sk_test_stub",
+    PAYMENT_SERVICE_SUCCESS_URL: "https://arfitt.example/signup?session_id={CHECKOUT_SESSION_ID}",
+    PAYMENT_SERVICE_CANCEL_URL: "https://arfitt.example/signup",
+    PAYMENT_SERVICE_CHECKOUT_LOGO_FILE: "file_logo123",
+    PAYMENT_SERVICE_CHECKOUT_ICON_FILE: "file_icon123",
+  });
+  adapter.stripe.checkout.sessions.create = async (params, options) => {
+    assert.equal(params.line_items[0].price, "price_monthly");
+    assert.equal(params.branding_settings.display_name, "ARFitt");
+    assert.equal(params.branding_settings.font_family, "inter");
+    assert.deepEqual(params.branding_settings.logo, { type: "file", file: "file_logo123" });
+    assert.deepEqual(params.branding_settings.icon, { type: "file", file: "file_icon123" });
+    assert.equal(params.branding_settings.button_color, "#286860");
+    assert.equal(params.cancel_url, "https://arfitt.example/signup?plans=1");
+    assert.equal(options.apiVersion, "2025-09-30.clover");
+    return { url: "https://checkout.stripe.com/test" };
+  };
+  assert.deepEqual(await adapter.createCheckoutSession("user-1", "price_monthly", {}), ["https://checkout.stripe.com/test", null]);
 });

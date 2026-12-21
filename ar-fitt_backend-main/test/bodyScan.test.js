@@ -32,8 +32,17 @@ test('provider outages and malformed replies do not save a scan or report succes
     const {post,calls}=setup({upstream});const result=await post();assert.equal(result.status,502);assert.equal(calls.length,0);assert.match((await result.json()).message,/try again/i);
   }
 });
-test('scan timeout returns a retryable response', async()=>{
- const {post,calls}=setup({upstream:async()=>{throw new DOMException('Timeout','TimeoutError');}});assert.equal((await post()).status,504);assert.equal(calls.length,0);
+test('local and upstream scan timeouts return a retryable response', async () => {
+  for (const upstream of [
+    async () => { throw new DOMException('Timeout', 'TimeoutError'); },
+    async () => new Response(null, { status: 504 }),
+  ]) {
+    const { post, calls } = setup({ upstream });
+    const response = await post();
+    assert.equal(response.status, 504);
+    assert.match((await response.json()).message, /timed out/i);
+    assert.equal(calls.length, 0);
+  }
 });
 test('storage failures retain their actual error instead of returning a user success payload',async()=>{
  const {post}=setup({status:409});const result=await post();assert.equal(result.status,409);assert.equal((await result.json()).message,'Scan already exists.');

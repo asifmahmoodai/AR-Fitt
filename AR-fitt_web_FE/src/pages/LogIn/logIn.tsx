@@ -1,67 +1,49 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-
+import { guestPreviewUsedKey } from '../../services/tryOn.service';
+import { FormEvent, useEffect, useState } from "react";
+import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
+import { useDispatch } from "react-redux";
+import { useMutation } from "react-query";
+import { Alert, Button, Divider, Link, Stack, Typography } from "@mui/material";
+import ArrowForwardRounded from "@mui/icons-material/ArrowForwardRounded";
+import AuthPage from "../../components/authPage";
 import {
-  Alert,
-  Button,
-  Grid,
-  IconButton,
-  InputAdornment,
-  Link,
-  TextField,
-} from "@mui/material";
-import AssetSection from "../../components/assetSection";
-import ContentArea from "../../components/contentArea";
-import InputField from "../../components/inputField";
+  AuthPasswordField,
+  AuthTextField,
+  authButtonStyles,
+  authLinkStyles,
+} from "../../components/authFormFields";
+import GuestLoginCard from "../../components/guestLoginCard";
 import {
   registerUserStart,
   setCurrentForm,
   setErrorMsg,
-  setSubscriptionFailure,
-  setSubscriptionSuccess,
+  setGuestDetails,
   setUserDetails,
 } from "../../redux/signup/SignupActions";
 import CONSTANTS from "../../utils/constants/CONSTANTS";
-import { useDispatch } from "react-redux";
-import GuestLoginCard from "../../components/guestLoginCard";
-import { Visibility, VisibilityOff } from "@mui/icons-material";
 import HTTPService from "../../services/base.service";
 import loginService from "../../services/login.service";
-import { useMutation } from "react-query";
-import { isTokenValid } from "../../utils/helpers/auth";
+import { isGuestSession, isTokenValid } from "../../utils/helpers/auth";
+import { tryOnReturnPath } from "../../utils/productLink";
 
-const LogIn: React.FC = () => {
+const LogIn = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const destination = tryOnReturnPath(location.state) ?? "/home";
+  const guestTrialEnded = location.state?.guestTrialEnded === true;
   const dispatch = useDispatch();
   const [email, setEmail] = useState("");
-  const [open, setOpen] = useState(false);
-
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [guestLoginOpen, setGuestLoginOpen] = useState(false);
 
-  const [errors, setErrors] = useState({
-    email: false,
-    password: false,
-  });
-  const handleClickShowPassword = () => setShowPassword((show) => !show);
-
-  const handleErrorUpdate = (field: any) => (isError: boolean) => {
-    setErrors({
-      ...errors,
-      [field]: isError,
-    });
-  };
-  const hasErrors = Object.values(errors).some((error) => error !== false);
   const { mutate: login, isLoading } = useMutation(
-    async () => loginService.login(email, password),
+    () => loginService.login(email.trim(), password),
     {
-      onSuccess: (res: any) => {
+      onSuccess: (res) => {
         dispatch(registerUserStart());
-
-
-
         dispatch(setUserDetails(res.data.message));
+        dispatch(setGuestDetails({}));
 
         const token = res.headers[CONSTANTS.ACCESS_TOKEN];
         if (token) {
@@ -70,159 +52,116 @@ const LogIn: React.FC = () => {
         }
         if (!res.data.message.isVerified) {
           dispatch(setCurrentForm(CONSTANTS.SIGN_UP_OTP_VERIFICATION));
-          navigate("/signup");
-        } else if (!res.data.message.isSubscribed) {
-          dispatch(setSubscriptionFailure("User is not subscribed"));
-          dispatch(setCurrentForm(CONSTANTS.SIGN_UP_SUBSCRIPTION));
-          navigate("/signup");
+          navigate("/signup", { state: location.state });
         } else {
-          navigate("/home");
-          dispatch(setSubscriptionSuccess());
+          dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
+          navigate(destination, { replace: true });
         }
       },
       onError: (err: any) => {
-        setError(err?.response?.data?.message || "Unable to sign in. Please try again.");
+        const message = err?.response?.data?.message;
+        setError(typeof message === "string" && message ? message : "Unable to sign in. Please try again.");
       },
     }
   );
-  function authenticateUser(): any {
-    if (!(email && password)) {
-      setError("Please fill in the required fields");
-      return;
-    }
-    login();
-  }
+
   useEffect(() => {
     const token = localStorage.getItem(CONSTANTS.ACCESS_TOKEN);
     if (isTokenValid(token)) {
-      navigate("/home");
+      if (!isGuestSession(token)) navigate(destination, { replace: true });
       return;
     }
     dispatch(setErrorMsg(null));
     Object.keys(localStorage).forEach((key) => {
-      if (!key.startsWith("recommendedColors_")) {
-        localStorage.removeItem(key); // Clear all keys except recommended colors
-      }
+      if (key !== guestPreviewUsedKey && !key.startsWith("recommendedColors_")) localStorage.removeItem(key);
     });
     sessionStorage.clear();
-  }, [dispatch, navigate]);
+  }, [destination, dispatch, navigate]);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isLoading) return;
+    setError("");
+    login();
+  };
+
   return (
-    <Grid
-      container
-      direction="row"
-      xs={12}
-      className="w-screen h-screen relative"
+    <AuthPage
+      title="Let's sign you in."
+      backgroundSrc="/assets/images/logIn/logInBg.png"
+      modelsSrc="/assets/images/logIn/logInModels.png"
+      formWidth={468}
     >
-      {/* asset section */}
-      <AssetSection
-        backgroundSrc="/assets/images/logIn/logInBg.png"
-        modelsSrc="/assets/images/logIn/logInModels.png"
-      />
-      <ContentArea title="Let's sign you in.">
-        {error && (
-          <Alert severity="error" className="absolute">
-            {error}{" "}
-          </Alert>
-        )}
-        <Grid
-          direction="column"
-          className="w-[70%] h-full flex justify-center items-center"
+      <Stack component="form" onSubmit={handleSubmit} aria-busy={isLoading} spacing={2} useFlexGap>
+        {guestTrialEnded && <Alert severity="info">Your free guest previews are used up. Sign in to continue.</Alert>}
+        {error && <Alert severity="error" sx={{ borderRadius: "10px" }}>{error}</Alert>}
+        <AuthTextField
+          id="login-email"
+          label="Email address"
+          type="email"
+          autoComplete="username"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          required
+        />
+        <AuthPasswordField
+          id="login-password"
+          label="Password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          required
+        />
+        <Link
+          component={RouterLink}
+          to="/forgot-password"
+          underline="hover"
+          sx={{ ...authLinkStyles, alignSelf: "flex-end", fontSize: 14 }}
         >
-          <p className="font-Montserrat text-sm flex justify-center text-center">
-            Welcome Back!
-          </p>
-          <Grid className="flex h-[72px] justify-evenly w-full ">
-            <InputField
-              type="email"
-              placeholder="Email"
-              onChange={(e) => {
-                setEmail(e.target.value);
-              }}
-              onErrorUpdate={handleErrorUpdate("email")}
-            />
-          </Grid>
-
-          {/* password field without validation checks */}
-          <Grid className="flex h-[72px] justify-evenly w-full ">
-            <TextField
-              onChange={(e) => {
-                setPassword(e.target.value);
-              }}
-              required
-              className={`border-0 border-b border-[#646262] m-2 w-full text-xs font-Montserrat`}
-              inputProps={{ color: "#00ff00" }}
-              variant="standard"
-              type={showPassword ? "text" : "password"}
-              placeholder={"Password"}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton
-                      aria-label="toggle password visibility"
-                      onClick={handleClickShowPassword}
-                      edge="end"
-                    >
-                      {showPassword ? <VisibilityOff /> : <Visibility />}
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </Grid>
-
-          <Link href="/forgot-password" sx={{ alignSelf: 'flex-end', mt: 1, mb: 1, fontSize: 14, fontWeight: 600 }}>Forgot password?</Link>
-          <Grid
-            direction="column"
-            className="flex items-center justify-center w-[80%] mt-[3%] "
+          Forgot password?
+        </Link>
+        <Button
+          type="submit"
+          variant="contained"
+          disableElevation
+          endIcon={<ArrowForwardRounded />}
+          disabled={isLoading}
+          sx={authButtonStyles}
+        >
+          {isLoading ? "Signing in…" : "Sign in"}
+        </Button>
+        {!guestTrialEnded && (
+          <Button
+            type="button"
+            variant="outlined"
+            disabled={isLoading}
+            onClick={() => {
+              if (isGuestSession(localStorage.getItem(CONSTANTS.ACCESS_TOKEN))) navigate(destination);
+              else setGuestLoginOpen(true);
+            }}
+            sx={authButtonStyles}
           >
-            <Button
-              disabled={hasErrors || isLoading}
-              className={`${hasErrors ? "bg-gray-500" : "bg-primary"
-                } text-contrastText font-bold xs:w-[200px] md:w-[300px]`}
-              disableElevation={true}
-              variant="contained"
-              style={{
-                fontFamily: "Montserrat",
-                margin: "4%",
-                borderRadius: "10px",
-                height: "50px",
-              }}
-              onClick={() => {
-                authenticateUser();
-              }}
-            >
-              {isLoading ? "Signing in…" : "Login"}
-            </Button>
-            <Button
-              className="bg-white text-primary border-solid border-black border font-bold xs:w-[200px] md:w-[300px]"
-              variant="contained"
-              disableElevation={true}
-              style={{
-                fontFamily: "Montserrat",
-                margin: "4px",
-                borderRadius: "10px",
-                height: "50px",
-              }}
-              onClick={() => {
-                setOpen(true);
-              }}
-            >
-              Continue As Guest
-            </Button>
-            <GuestLoginCard open={open} setOpen={setOpen} />
-
-            <Grid className="Montserrat-text text-xs flex justify-center w-full m-4">
-              Don't have an account ?&nbsp;
-              <span
-                className="text-link font-bold cursor-pointer"
-                onClick={() => navigate("/signup")}
-              >Signup</span>
-
-            </Grid>
-          </Grid>
-        </Grid>
-      </ContentArea>
-    </Grid>
+            Continue as guest
+          </Button>
+        )}
+      </Stack>
+      <Divider sx={{ my: 3, borderColor: "#e4edea" }} />
+      <Typography sx={{ textAlign: "center", color: "#44625e", fontFamily: "inherit", fontSize: 14 }}>
+        New to ARFitt?{" "}
+        <Link
+          component={RouterLink}
+          to="/signup"
+          state={location.state}
+          underline="hover"
+          onClick={() => dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO))}
+          sx={authLinkStyles}
+        >
+          Create an account
+        </Link>
+      </Typography>
+      <GuestLoginCard open={guestLoginOpen} setOpen={setGuestLoginOpen} returnPath={destination} />
+    </AuthPage>
   );
 };
+
 export default LogIn;

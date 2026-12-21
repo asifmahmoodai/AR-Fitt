@@ -62,7 +62,7 @@ export class InventoryItemRepository {
         whereClause.OR = [
           { gender: null },
           { gender: '' },
-          { gender: userGender.toLowerCase() }
+          { gender: { in: [userGender.toLowerCase(), 'unisex', 'any'], mode: 'insensitive' } }
         ];
       }
       
@@ -106,6 +106,7 @@ export class InventoryItemRepository {
         where: {
           id: itemID,
         },
+        include: { category: { select: { name: true } } },
       });
       if (!result) {
         return [null, null];
@@ -122,7 +123,8 @@ export class InventoryItemRepository {
           result.created_at,
           result.modified_at,
           result.lens_id,
-          result.gender
+          result.gender,
+          result.category?.name
         ),
         null,
       ];

@@ -31,12 +31,16 @@ import {
   SearchRounded, RefreshRounded, PeopleOutlineRounded, VerifiedUserOutlined, CreditCardRounded,
 } from '@mui/icons-material';
 import { useAdmin } from '../../context/adminContext';
-import { adminService, AdminUser, UpdateUserData } from '../../services/admin.service';
+import { adminError, adminService, AdminUser, UpdateUserData } from '../../services/admin.service';
 import { AdminEmptyState, AdminFilters, AdminPageHeader, AdminSelect, AdminStats } from './AdminUI';
 import { defaultUserFilters, filterLabel, filterUsers, normalizeFilter, UserFilters } from '../../utils/adminFilters';
 
 const UserManagement: React.FC = () => {
   const { state, dispatch } = useAdmin();
+  const [password, setPassword] = useState('');
+  const [dob, setDob] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [openDialog, setOpenDialog] = useState(false);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [formData, setFormData] = useState<UpdateUserData>({
@@ -46,6 +50,7 @@ const UserManagement: React.FC = () => {
     phone: '',
     gender: '',
     role: '',
+    tryOnLimit: 3,
   });
   const [alert, setAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,6 +83,7 @@ const UserManagement: React.FC = () => {
   useEffect(() => { void fetchUsers(); }, [fetchUsers]);
 
   const handleEdit = (user: AdminUser) => {
+    setSaveError('');
     setEditingUser(user);
     setFormData({
       firstName: user.firstName || '',
@@ -86,6 +92,7 @@ const UserManagement: React.FC = () => {
       phone: user.phone || '',
       gender: user.gender || '',
       role: user.role || '',
+      tryOnLimit: user.tryOnLimit ?? 3,
     });
     setOpenDialog(true);
   };
@@ -97,35 +104,45 @@ const UserManagement: React.FC = () => {
         dispatch({ type: 'DELETE_USER', payload: userId });
         setAlert({ type: 'success', message: 'User deleted successfully' });
       } catch (error) {
-        setAlert({ type: 'error', message: 'Failed to delete user' });
+        setAlert({ type: 'error', message: adminError(error, 'Failed to delete user') });
       }
     }
   };
 
   const handleSubmit = async () => {
-    if (!editingUser) return;
-
+    setSaving(true);
+    setSaveError('');
     try {
-      const updatedUser = await adminService.updateUser(editingUser.id, formData);
-      dispatch({ type: 'UPDATE_USER', payload: updatedUser });
-      setOpenDialog(false);
-      setEditingUser(null);
-      setAlert({ type: 'success', message: 'User updated successfully' });
+      if (editingUser) {
+        const updatedUser = await adminService.updateUser(editingUser.id, formData);
+        dispatch({ type: 'UPDATE_USER', payload: updatedUser });
+      } else {
+        await adminService.createUser({ ...formData, dob, password });
+        await fetchUsers();
+      }
+      handleCloseDialog();
+      setAlert({ type: 'success', message: editingUser ? 'User updated' : 'User created' });
     } catch (error) {
-      setAlert({ type: 'error', message: 'Failed to update user' });
+      setSaveError(adminError(error, 'Could not save user.'));
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleCloseDialog = () => {
     setOpenDialog(false);
     setEditingUser(null);
+    setPassword('');
+    setDob('');
+    setSaveError('');
     setFormData({
       firstName: '',
       lastName: '',
       email: '',
       phone: '',
-      gender: '',
-      role: '',
+      gender: 'other',
+      role: 'user',
+    tryOnLimit: 3,
     });
   };
 
@@ -145,6 +162,7 @@ const UserManagement: React.FC = () => {
   return (
     <Box>
       <AdminPageHeader title="Users" description="Manage accounts, subscriptions, and access.">
+        <Button variant="contained" onClick={() => { handleCloseDialog(); setOpenDialog(true); }}>Add user</Button>
         <Button variant="outlined" startIcon={<RefreshRounded />} onClick={fetchUsers}>Refresh users</Button>
       </AdminPageHeader>
       <AdminStats items={[
@@ -223,7 +241,8 @@ const UserManagement: React.FC = () => {
                     {user.isSubscribed && (
                       <Chip label="Subscribed" size="small" sx={{ bgcolor: '#eaf1ff', color: '#4973b7' }} />
                     )}
-                    {!user.isVerified && !user.isSubscribed && <Chip label="Unverified" size="small" variant="outlined" />}
+                    {!user.isVerified && <Chip label="Unverified" size="small" variant="outlined" />}
+                    {!user.isSubscribed && <Chip label="Not subscribed" size="small" variant="outlined" />}
                   </Stack>
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDate(user.createdAt)}</TableCell>
@@ -259,8 +278,8 @@ const UserManagement: React.FC = () => {
       </Paper>
 
       {/* Edit User Dialog */}
-      <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>Edit User</DialogTitle>
+      <Dialog open={openDialog} onClose={saving ? undefined : handleCloseDialog} maxWidth="sm" fullWidth>
+        <DialogTitle>{editingUser ? 'Edit user' : 'Add user'}</DialogTitle>
         <DialogContent>
           <Box display="flex" flexDirection="column" gap={2} mt={1}>
             <TextField
@@ -311,12 +330,26 @@ const UserManagement: React.FC = () => {
                 <MenuItem value="admin">Admin</MenuItem>
               </Select>
             </FormControl>
+            {!editingUser && <>
+              <TextField label="Date of birth" type="date" InputLabelProps={{ shrink: true }} required value={dob} onChange={event => setDob(event.target.value)} />
+              <TextField label="Initial password" type="password" autoComplete="new-password" required value={password} onChange={event => setPassword(event.target.value)} helperText="Use at least 8 characters." />
+            </>}
+            {saveError && <Alert severity="error">{saveError}</Alert>}
+            <TextField
+              label="Try-On Limit"
+              type="number"
+              inputProps={{ min: 0 }}
+              value={formData.tryOnLimit ?? 3}
+              onChange={(e) => setFormData({ ...formData, tryOnLimit: Math.max(0, Number(e.target.value)) })}
+              helperText="Maximum number of Try-On previews allowed for this user (default: 3)"
+              fullWidth
+            />
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseDialog}>Cancel</Button>
-          <Button onClick={handleSubmit} variant="contained">
-            Save Changes
+          <Button disabled={saving} onClick={handleCloseDialog}>Cancel</Button>
+          <Button disabled={saving} onClick={handleSubmit} variant="contained">
+            {saving ? 'Saving...' : editingUser ? 'Save changes' : 'Create user'}
           </Button>
         </DialogActions>
       </Dialog>

@@ -12,6 +12,7 @@ import Cart from "./pages/Home page/Cart";
 import Checkout from "./pages/Home page/Checkout";
 import OrderDetails from "./pages/Home page/OrderDetails";
 import MyOrders from "./pages/Home page/MyOrders";
+import CatalogueScanGate from "./components/CatalogueScanGate";
 
 // Admin components
 import AdminLogin from "./pages/Admin/AdminLogin";
@@ -36,10 +37,12 @@ const TermsAndConditions = lazy(() =>
   import("./pages/TermsAndConditions/TermsAndConditions")
 );
 
+const PersonalTryOn = lazy(() => import("./pages/Home page/PersonalTryOn"));
 const DownloadApp = lazy(() => import("./pages/DownloadApp/index"));
+const StorePortal = lazy(() => import("./pages/StorePortal"));
 
 const App = () => {
-  const queryClient = new QueryClient();
+  const [queryClient] = useState(() => new QueryClient());
   // eslint-disable-next-line
   const [token, _] = useState(localStorage.getItem(CONSTANTS.ACCESS_TOKEN));
 
@@ -76,6 +79,7 @@ const App = () => {
                   <Route path="/home/item" element={<ItemDescription />} />
 
                   {/* Admin Routes */}
+                  <Route path="/store" element={<StorePortal />} />
                   <Route path="/admin/login" element={<AdminLogin />} />
                   <Route
                     path="/admin/dashboard"
@@ -88,7 +92,9 @@ const App = () => {
 
                   <Route path="/home" element={<HomeLayout />}>
                     <Route index element={<HomePage />} />
-                    <Route path="suggestion" element={<SuggestedItems />} />
+                    <Route path="personal-try-on" element={<PersonalTryOn />} />
+                    <Route path="suggestion" element={<CatalogueScanGate><SuggestedItems /></CatalogueScanGate>} />
+                    <Route path="catalogue" element={<CatalogueScanGate><SuggestedItems /></CatalogueScanGate>} />
                   </Route>
                 </Routes>
               </Suspense>

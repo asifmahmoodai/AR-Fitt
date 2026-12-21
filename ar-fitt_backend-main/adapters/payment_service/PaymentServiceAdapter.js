@@ -12,7 +12,7 @@ export class PaymentServiceAdapter {
   async getProducts() {
     const productQueryParams = {
       active: true,
-      limit: 3,
+      limit: 100,
     };
 
     return this.stripe.products
@@ -26,11 +26,11 @@ export class PaymentServiceAdapter {
       });
   }
 
-  async getProductPrices(productID) {
+  async getProductPrices(productID, limit = 1) {
     const priceQueryParams = {
       product: productID,
       active: true,
-      limit: 1,
+      limit,
     };
     return this.stripe.prices
       .list(priceQueryParams)
@@ -77,6 +77,18 @@ export class PaymentServiceAdapter {
   }
 
   async createCheckoutSession(userID, priceID, params) {
+    if (
+      !this.config.PAYMENT_SERVICE_API_KEY?.trim() ||
+      !this.config.PAYMENT_SERVICE_SUCCESS_URL?.trim() ||
+      !this.config.PAYMENT_SERVICE_CANCEL_URL?.trim()
+    ) {
+      return [null, { code: "checkout_not_configured" }];
+    }
+
+    const cancelUrl = new URL(this.config.PAYMENT_SERVICE_CANCEL_URL);
+    if (cancelUrl.pathname.replace(/\/$/, "") === "/signup") cancelUrl.searchParams.set("plans", "1");
+    const logoFile = this.config.PAYMENT_SERVICE_CHECKOUT_LOGO_FILE;
+    const iconFile = this.config.PAYMENT_SERVICE_CHECKOUT_ICON_FILE;
     let sessionParams = {
       client_reference_id: userID,
       mode: CommonConstants.CHECKOUT_MODE_SUBSCRIPTION,
@@ -87,12 +99,21 @@ export class PaymentServiceAdapter {
         },
       ],
       success_url: this.config.PAYMENT_SERVICE_SUCCESS_URL,
-      cancel_url: this.config.PAYMENT_SERVICE_CANCEL_URL,
+      cancel_url: cancelUrl.href,
+      branding_settings: {
+        display_name: "ARFitt",
+        background_color: "#f3f7f4",
+        button_color: "#286860",
+        border_style: "rounded",
+        font_family: "inter",
+        ...(/^file_[A-Za-z0-9]+$/.test(logoFile ?? "") ? { logo: { type: "file", file: logoFile } } : {}),
+        ...(/^file_[A-Za-z0-9]+$/.test(iconFile ?? "") ? { icon: { type: "file", file: iconFile } } : {}),
+      },
     };
     sessionParams = { ...sessionParams, ...params };
 
     return this.stripe.checkout.sessions
-      .create(sessionParams)
+      .create(sessionParams, { apiVersion: "2025-09-30.clover" })
       .then((session) => {
         return [session.url, null];
       })

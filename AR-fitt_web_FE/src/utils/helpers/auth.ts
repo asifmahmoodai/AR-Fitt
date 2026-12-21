@@ -2,7 +2,11 @@ import { jwtDecode } from "jwt-decode";
 
 type DecodedToken = {
   exp?: number;
+  userType?: string;
 };
+
+export const isGuestSession = (token: string | null): boolean =>
+  Boolean(token && isTokenValid(token) && jwtDecode<DecodedToken>(token).userType === "guest_user");
 
 export const isTokenValid = (token: string | null): boolean => {
   if (!token) {

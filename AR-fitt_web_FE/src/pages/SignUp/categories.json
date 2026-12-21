@@ -25,5 +25,9 @@
       "name": "Hair Color",
       "image": "./assets/images/signUp/Hair color category.png"
     }
+  ],
+  "accessories": [
+    { "name": "Jewelry", "image": "/assets/images/shop-accessories/pearl-set.jpg" },
+    { "name": "Glasses", "image": "/assets/images/shop-accessories/black-glasses.jpg" }
   ]
 }

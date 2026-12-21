@@ -1,16 +1,17 @@
-/* eslint-disable jsx-a11y/anchor-is-valid */
-import { useQueryClient } from "react-query";
+import { useMutation, useQueryClient } from "react-query";
 import axios from "axios";
-import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import RedirectionModal from "./redirectionModal";
+import { MouseEvent, useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { initializeSignUpState } from "../../redux/signup/SignupActions";
-import { Box, Grid, Menu, MenuItem, Badge } from "@mui/material";
+import { Alert, Box, Grid, Menu, MenuItem, Badge } from "@mui/material";
+import RedirectionModal from "./redirectionModal";
 import SvgIconFromPublic from "../atomicComponents/svgIcon";
-import CONSTANTS from "../../utils/constants/CONSTANTS";
+import { RootState } from "../../redux/rootReducer";
+import dashboardService from "../../services/dashboard.service";
+import { bodyScanStatusKey } from "../../utils/bodyScanStatus";
 import navbarData from "../../utils/constants/JSON/homeNavbarLinks.json";
-import { setSelectedRoute } from "../../redux/main/mainActions";
+import { getCatalogueInterest, lastCatalogueInterest, normalizeCatalogueType } from "../../utils/catalogueInterests";
 import ShoppingCartIcon from "@mui/icons-material/ShoppingCart";
 
 const HomeNavbar = () => {
@@ -18,24 +19,44 @@ const HomeNavbar = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const queryParams = new URLSearchParams(location.search);
-  const typeQueryParamTrigger = queryParams.get("type");
+  const currentLocationKey = useRef(location.key);
+  const userId = useSelector((state: RootState) => state.signup.userDetails?.id || state.signup.guestDetails?.id);
+  const { mutate: checkCatalogueScan, data, isLoading, isError, variables, reset } = useMutation(
+    (_entry: { path: string; locationKey: string }) => dashboardService.hasSavedBodyScan(dispatch)
+  );
+  const pendingScanPath = data === false && variables?.locationKey === location.key
+    ? variables.path
+    : undefined;
 
-  const userDetails = useSelector((state: any) => state.signup.userDetails);
-  const guestDetails = useSelector((state: any) => state.signup.guestDetails);
+  useEffect(() => {
+    currentLocationKey.current = location.key;
+  }, [location.key]);
 
-  const selectedRoute = useSelector((state: any) => state.main.selectedRoute);
+  const handleCatalogueLink = (event: MouseEvent<HTMLElement>, path: string) => {
+    if (!path.startsWith("/home/catalogue?") || event.defaultPrevented ||
+      event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
+
+    event.preventDefault();
+    checkCatalogueScan({ path, locationKey: location.key }, {
+      onSuccess: (hasSavedScan, entry) => {
+        if (!hasSavedScan || entry.locationKey !== currentLocationKey.current) return;
+        queryClient.setQueryData(bodyScanStatusKey(userId), true);
+        navigate(entry.path);
+      },
+    });
+  };
+
+  const params = new URLSearchParams(location.search);
+  const interest = getCatalogueInterest(lastCatalogueInterest(params.getAll("interest")));
+  const catalogueType = interest?.type || normalizeCatalogueType(params.get("type"));
+  const activeLink = ["/home/suggestion", "/home/catalogue"].includes(location.pathname)
+    ? `/home/catalogue?type=${catalogueType}`
+    : `${location.pathname}${location.hash}`;
   const cartCount = useSelector((state: any) =>
     state.cart.items.reduce((sum: number, item: { quantity: number }) => sum + item.quantity, 0)
   );
 
   const [anchorEl, setAnchorEl] = useState(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [redirectionLink, setRedirectionLink] = useState("");
-  const isFaceScanPresent = userDetails.isBodyScanned;
-  const isBodyScanPresent = userDetails.isBodyScanned;
-  const isGuestFaceScanPresent = guestDetails.isFaceScanned;
-  const isGuestBodyScanPresent = guestDetails.isBodyScanned;
   const [mobileAnchorEl, setMobileAnchorEl] = useState(null);
 
   const anchorTagStyling =
@@ -75,37 +96,6 @@ const HomeNavbar = () => {
     handleClose();
   };
 
-  useEffect(() => {
-    const currentUrl = window.location.pathname;
-    const queryParams = window.location?.search;
-    if (queryParams) {
-      const urlParams = new URLSearchParams(queryParams);
-      const type = urlParams.get("type");
-      if (type) {
-        const matchingItem = navbarData.find((item) => item.name === type);
-        dispatch(setSelectedRoute(matchingItem || navbarData[0]));
-      }
-    } else {
-      const matchingItem = navbarData.find((item) => item.link === currentUrl);
-      dispatch(setSelectedRoute(matchingItem || navbarData[0]));
-    }
-  }, [dispatch]);
-  useEffect(() => {
-    // TODO: Need to remove hardcoded value from here
-    if (
-      typeQueryParamTrigger === "Apparel" ||
-      typeQueryParamTrigger === "Cosmetics"
-    ) {
-      dispatch(
-        setSelectedRoute({
-          name: typeQueryParamTrigger,
-          link: `/home/suggestion?type=${typeQueryParamTrigger}`,
-          type: "link",
-        })
-      );
-    }
-  }, [dispatch, typeQueryParamTrigger, location]);
-
   return (
     <Grid
       item
@@ -118,10 +108,7 @@ const HomeNavbar = () => {
           className="w-8 h-8 cursor-pointer"
           src="/assets/images/logo.png"
           alt="logo"
-          onClick={() => {
-            dispatch(setSelectedRoute(navbarData[0]));
-            navigate("/home");
-          }}
+          onClick={() => navigate("/home")}
         />
         <Grid item className="flex gap-4 items-center">
           <Box className="bg-gray-100 rounded-full p-1 w-5 h-5 shadow-xl flex items-center justify-center max-sm:hidden">
@@ -179,36 +166,20 @@ const HomeNavbar = () => {
             onClose={handleMobileMenuClose}
           >
             <MenuItem onClick={() => { navigate("/orders"); handleMobileMenuClose(); }}>My Orders</MenuItem>
-            {navbarData?.map((item: any) => {
-              return (
-                <MenuItem
-                  onClick={() => {
-                    dispatch(setSelectedRoute(item));
-                    if (
-                      item.name === "Apparel" &&
-                      !(isBodyScanPresent || isGuestBodyScanPresent)
-                    ) {
-                      setModalOpen(true);
-                      setRedirectionLink(CONSTANTS.SIGN_UP_BODY_SCANNING);
-                      return;
-                    }
-                    if (
-                      item.name === "Cosmetics" &&
-                      !(isFaceScanPresent || isGuestFaceScanPresent)
-                    ) {
-                      // alert("tr");
-                      setModalOpen(true);
-                      setRedirectionLink(CONSTANTS.SIGN_UP_BODY_SCANNING);
-                      return;
-                    }
-
-                    navigate(item.link);
-                  }}
-                >
-                  {item.name}
-                </MenuItem>
-              );
-            })}
+            {navbarData.map(item => (
+              <MenuItem
+                key={item.link}
+                component={Link}
+                to={item.link}
+                aria-current={item.link === activeLink ? "page" : undefined}
+                onClick={(event) => {
+                  handleMobileMenuClose();
+                  handleCatalogueLink(event, item.link);
+                }}
+              >
+                {item.name}
+              </MenuItem>
+            ))}
           </Menu>
         </Grid>
       </Grid>
@@ -216,44 +187,32 @@ const HomeNavbar = () => {
       <div className="bg-gray-200 w-full h-[2px] rounded-full max-sm:hidden"></div>
       {/* Options */}
       <Grid item container className="flex justify-between max-sm:hidden">
-        {navbarData?.map((item: any) => {
-          return (
-            <a
-              className={`${anchorTagStyling} ${
-                selectedRoute?.name === item.name
-                  ? "text-primaryDark"
-                  : "text-gray-300"
-              }`}
-              onClick={() => {
-                dispatch(setSelectedRoute(item));
-                if (
-                  item.name === "Apparel" &&
-                  !(isBodyScanPresent || isGuestBodyScanPresent)
-                ) {
-                  setModalOpen(true);
-                  setRedirectionLink(CONSTANTS.SIGN_UP_BODY_SCANNING);
-                  return;
-                }
-                if (
-                  item.name === "Cosmetics" &&
-                  !(isFaceScanPresent || isGuestFaceScanPresent)
-                ) {
-                  setModalOpen(true);
-                  setRedirectionLink(CONSTANTS.SIGN_UP_BODY_SCANNING);
-                  return;
-                }
-                navigate(item.link);
-              }}
-            >
-              {item.name}
-            </a>
-          );
-        })}
+        {navbarData.map(item => (
+          <Link
+            key={item.link}
+            to={item.link}
+            onClick={(event) => handleCatalogueLink(event, item.link)}
+            aria-current={item.link === activeLink ? "page" : undefined}
+            className={`${anchorTagStyling} ${item.link === activeLink ? "text-primaryDark" : "text-gray-300"}`}
+          >
+            {item.name}
+          </Link>
+        ))}
       </Grid>
+      {variables?.locationKey === location.key && isLoading && (
+        <span className="sr-only" role="status">Checking your saved body scan</span>
+      )}
+      {variables?.locationKey === location.key && isError && (
+        <Alert severity="error">Could not check your saved scan. Select the catalogue again to retry.</Alert>
+      )}
       <RedirectionModal
-        open={modalOpen}
-        setOpen={setModalOpen}
-        redirection={redirectionLink}
+        open={Boolean(pendingScanPath)}
+        onClose={reset}
+        onContinue={() => {
+          if (!pendingScanPath) return;
+          reset();
+          navigate("/signup", { state: { cataloguePath: pendingScanPath } });
+        }}
       />
     </Grid>
   );

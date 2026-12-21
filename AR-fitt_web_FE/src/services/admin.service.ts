@@ -1,6 +1,6 @@
-import HTTPService from './base.service';
-import adminAuthService from './adminAuth.service';
 import { AppRelease } from './appRelease.service';
+import { isAxiosError } from 'axios';
+import adminAuthService from './adminAuth.service';
 
 export interface AdminUser {
   id: string;
@@ -17,9 +17,41 @@ export interface AdminUser {
   role: string;
   createdAt: string;
   modifiedAt: string;
+  tryOnLimit?: number;
+  tryOnUses?: number;
+}
+
+export interface AdminStore {
+  id: string;
+  name: string;
+  website: string | null;
+  hasInventoryKey: boolean;
+  loginEmail?: string | null;
+  _count: { items: number; customers?: number };
+}
+
+export interface InventoryRow {
+  category: string;
+  imageUrl?: string;
+  sku: string;
+  name: string;
+  brand: string;
+  price: string;
+  currency: string;
+  quantity: number;
+}
+
+export function adminError(error: unknown, fallback: string): string {
+  return isAxiosError(error) && typeof error.response?.data?.message === 'string'
+    ? error.response.data.message
+    : fallback;
 }
 
 export interface AdminProduct {
+  store_id?: string | null;
+  store?: Pick<AdminStore, "id" | "name" | "website"> | null;
+  sku?: string | null;
+  quantity?: number;
   id: string;
   category_id: string;
   name: string;
@@ -61,9 +93,14 @@ export interface AdminCategory {
   type: string;
   createdAt: string;
   modifiedAt: string;
+  tryOnLimit?: number;
+  tryOnUses?: number;
 }
 
 export interface CreateProductData {
+  storeId?: string | null;
+  sku?: string | null;
+  quantity?: number;
   categoryId: string;
   name: string;
   brand: string;
@@ -97,11 +134,43 @@ export interface UpdateUserData {
   phone: string;
   gender: string;
   role: string;
+  tryOnLimit?: number;
 }
 
 class AdminService {
-  private baseURL = process.env.REACT_APP_NODE_BACKEND_BASE_URL;
   private adminAxios = adminAuthService.getAdminAxios();
+
+  async createUser(data: UpdateUserData & { password: string; dob: string }): Promise<void> {
+    await this.adminAxios.post('/admin/users', data);
+  }
+
+  async getStores(): Promise<AdminStore[]> {
+    const response = await this.adminAxios.get('/admin/stores');
+    return response.data.data;
+  }
+
+  async saveStore(id: string | undefined, data: { name: string; website: string | null; loginEmail?: string; password?: string; disableLogin?: boolean }): Promise<void> {
+    if (id) {
+      await this.adminAxios.put(`/admin/stores/${id}`, data);
+    } else {
+      await this.adminAxios.post('/admin/stores', data);
+    }
+  }
+
+  async deleteStore(id: string): Promise<void> {
+    await this.adminAxios.delete(`/admin/stores/${id}`);
+  }
+
+  async setInventoryKey(id: string, revoke: boolean): Promise<string | null> {
+    const path = `/admin/stores/${id}/inventory-key`;
+    const response = revoke ? await this.adminAxios.delete(path) : await this.adminAxios.post(path);
+    return response.data.data.key;
+  }
+
+  async importInventory(storeId: string, rows: InventoryRow[]): Promise<number> {
+    const response = await this.adminAxios.post(`/admin/stores/${storeId}/inventory/import`, { rows });
+    return response.data.data.imported;
+  }
 
   async getAppRelease(): Promise<AppRelease | null> {
     const response = await this.adminAxios.get('/admin/app-release');

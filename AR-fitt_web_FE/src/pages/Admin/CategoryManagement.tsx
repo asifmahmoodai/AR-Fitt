@@ -310,6 +310,8 @@ const CategoryManagement: React.FC = () => {
               >
                 <MenuItem value="apparel">Apparel</MenuItem>
                 <MenuItem value="cosmetics">Cosmetics</MenuItem>
+                <MenuItem value="jewelry">Jewelry</MenuItem>
+                <MenuItem value="glasses">Glasses</MenuItem>
               </Select>
             </FormControl>
           </Box>

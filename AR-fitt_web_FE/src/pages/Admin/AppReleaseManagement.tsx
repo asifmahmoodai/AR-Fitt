@@ -61,7 +61,7 @@ const AppReleaseManagement: React.FC = () => {
 
   return (
     <Box>
-      <AdminPageHeader title="Android App" description="Publish APK updates for visitors to download from your website." />
+      <AdminPageHeader title="Android App Downloads" description="Upload an existing Android installer to the ARFitt website." />
       <Paper sx={{ p: { xs: 2, sm: 3 }, maxWidth: 800 }}>
       <Stack spacing={3}>
       {alert && <Alert severity={alert.severity}>{alert.message}</Alert>}
@@ -78,11 +78,11 @@ const AppReleaseManagement: React.FC = () => {
                 <Button component="a" href="/download-app" target="_blank" rel="noopener noreferrer">View download page</Button>
               </Stack>
             </Stack>
-          ) : <Typography color="text.secondary">No APK uploaded yet.</Typography>}
+          ) : <Typography color="text.secondary">No Android installer is available on the website yet.</Typography>}
         </Box>
       )}
       <Stack component="form" spacing={2} onSubmit={upload}>
-        <Typography variant="h6">{release ? "Upload a new version" : "Upload your APK"}</Typography>
+        <Typography variant="h6">{release ? "Upload a new version" : "Upload an Android installer"}</Typography>
         <TextField label="App version" value={version} onChange={(event) => setVersion(event.target.value)}
           required disabled={uploading} inputProps={{ maxLength: 40 }} helperText="For example: 1.0.0" />
         <Button variant="outlined" component="label" startIcon={<UploadFileIcon />} disabled={uploading}>
@@ -95,9 +95,9 @@ const AppReleaseManagement: React.FC = () => {
           <Typography variant="body2" sx={{ mt: 1 }}>{progress < 100 ? `Uploading… ${progress}%` : "Publishing APK…"}</Typography>
         </Box>}
         <Button type="submit" variant="contained" disabled={loading || uploading || !file || !version.trim()}>
-          {uploading ? "Uploading…" : "Upload and publish APK"}
+          {uploading ? "Uploading…" : "Publish website download"}
         </Button>
-        <Typography variant="body2" color="text.secondary">The completed upload becomes the current website download automatically.</Typography>
+        <Typography variant="body2" color="text.secondary">After upload, visitors can download this APK from the website. Google Play and Apple App Store releases are managed separately.</Typography>
       </Stack>
     </Stack>
     </Paper>

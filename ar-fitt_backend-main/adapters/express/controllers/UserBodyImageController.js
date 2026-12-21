@@ -99,8 +99,9 @@ export class UserBodyImageController {
       });
       const retakeMessage = "Use a clear, well-lit photo showing one person from head to feet.";
       if (response.status === 422) return res.status(422).json({ message: retakeMessage });
-      const data = await response.json();
+      if (response.status === 504) throw new DOMException("Recommendation service timed out", "TimeoutError");
       if (!response.ok) throw new Error(`Recommendation service HTTP ${response.status}`);
+      const data = await response.json();
       recommendations = parseBodyRecommendations(data.recommendations);
       const size = normalizeSize(recommendations.size);
       if (!size || size === 'ONE') return res.status(422).json({ message: retakeMessage });
@@ -115,9 +116,12 @@ export class UserBodyImageController {
       }).items;
       recommendedCategory = ranked[0]?.category;
     } catch (error) {
-      console.error("Body scan analysis failed:", error.name);
-      return res.status(error.name === "TimeoutError" ? 504 : 502).json({
-        message: "We couldn't analyze this photo. Please try again, take another photo, or use Skip to continue.",
+      const timedOut = error.name === "TimeoutError";
+      console.error("Body scan analysis failed:", error.message, error.cause?.code ?? "");
+      return res.status(timedOut ? 504 : 502).json({
+        message: timedOut
+          ? "Photo analysis timed out. Please try again or use Skip to continue."
+          : "Photo analysis is temporarily unavailable. Please try again later or use Skip to continue.",
       });
     }
     let status = 201;

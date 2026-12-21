@@ -1,6 +1,26 @@
 import HTTPService from "./base.service";
 
+export interface SubscriptionPlanPrice {
+  priceID: string;
+  price: number;
+  currency: string;
+  interval: string | null;
+  intervalCount?: number;
+  recurring: boolean;
+}
+
 class SignupService extends HTTPService {
+  getSubscriptionPlans = async (token: string, signal?: AbortSignal): Promise<SubscriptionPlanPrice[]> => {
+    const base = (process.env.REACT_APP_NODE_BACKEND_BASE_URL || "").replace(/\/+$/, "");
+    const response = await fetch(`${base}/subscriptionPlans`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    });
+    if (!response.ok) throw new Error("Could not load subscription plans.");
+    const body = await response.json();
+    if (!Array.isArray(body?.message)) throw new Error("Invalid subscription plan response.");
+    return body.message;
+  };
   sendOTP = (email: string, dispatch: any) => {
     return this.get(
       `${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/user/requestOTP?email=${email}`,

@@ -6,29 +6,22 @@ import {
   Grid,
 } from "@mui/material";
 
-import { useNavigate } from "react-router-dom";
-import { useDispatch } from "react-redux";
-import { setCurrentForm } from "../../redux/signup/SignupActions";
-
 interface RedirectionModalProps {
   open: boolean;
-  setOpen: (open: boolean) => void;
-  redirection: string;
+  onClose: () => void;
+  onContinue: () => void;
 }
 const RedirectionModal = ({
   open,
-  setOpen,
-  redirection,
+  onClose,
+  onContinue,
 }: RedirectionModalProps) => {
-  const navigate = useNavigate();
-  const dispatch = useDispatch();
-  const handleClose = () => {
-    setOpen(false);
-  };
-
   return (
     <Dialog
       open={open}
+      onClose={onClose}
+      aria-labelledby="scan-prompt-title"
+      aria-describedby="scan-prompt-description"
       PaperProps={{
         className:
           "bg-[#F3F3F3] flex flex-col xs:pb-[30px] md:pb-[36px] xs:h-[250px] md:h-[225px] ",
@@ -38,9 +31,8 @@ const RedirectionModal = ({
       <DialogActions>
         <Button
           autoFocus
-          onClick={() => {
-            handleClose();
-          }}
+          aria-label="Close"
+          onClick={onClose}
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -58,19 +50,15 @@ const RedirectionModal = ({
           </svg>
         </Button>
       </DialogActions>
-      <DialogContentText
-        id="alert-dialog-description"
-        className="flex flex-col items-center justify-center"
-      >
-        <h1 className="font-Montserrat font-bold xs:text-xl md:text-2xl text-[#646464] flex justify-center ">
+      <DialogContentText component="div" className="flex flex-col items-center justify-center">
+        <h1 id="scan-prompt-title" className="font-Montserrat font-bold xs:text-xl md:text-2xl text-[#646464] flex justify-center ">
           Attention Required
         </h1>
 
         {/* Description*/}
         <Grid className="flex flex-col items-center justify-center w-3/4">
-          <p className="font-Montserrat text-sm flex justify-center text-center mt-0">
-            To proceed, please enable your camera for facial and body
-            credentials verification.
+          <p id="scan-prompt-description" className="font-Montserrat text-sm flex justify-center text-center mt-0">
+            Enable your camera to take a full-body photo for your fit suggestions.
           </p>
 
           {/* Continue Button */}
@@ -83,10 +71,7 @@ const RedirectionModal = ({
               fontFamily: "Montserrat",
               borderRadius: "10px",
             }}
-            onClick={() => {
-              dispatch(setCurrentForm(redirection));
-              navigate("/signup");
-            }}
+            onClick={onContinue}
           >
             Continue
           </Button>

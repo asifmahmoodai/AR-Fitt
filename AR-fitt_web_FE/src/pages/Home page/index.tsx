@@ -1,40 +1,36 @@
-import React, { useState } from "react";
 import { Box, Button, Grid, Typography } from "@mui/material";
-import { useSelector } from "react-redux";
+import { useState } from "react";
+import { useMutation } from "react-query";
+import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import RedirectionModal from "../../components/HomePage/redirectionModal";
-import CONSTANTS from "../../utils/constants/CONSTANTS";
+import { RootState } from "../../redux/rootReducer";
+import dashboardService from "../../services/dashboard.service";
 
 const HomePage = () => {
-  const userDetails = useSelector((state: any) => state.signup.userDetails);
-  const isFaceScanPresent = userDetails.isBodyScanned;
-  const isBodyScanPresent = userDetails.isBodyScanned;
-  const guestDetails = useSelector((state: any) => state.signup.guestDetails);
-  const isGuestFaceScanPresent = guestDetails.isFaceScanned;
-  const isGuestBodyScanPresent = guestDetails.isBodyScanned;
+  const userDetails = useSelector((state: RootState) => state.signup.userDetails);
+  const guestDetails = useSelector((state: RootState) => state.signup.guestDetails);
   const fullname = userDetails.firstName + " " + userDetails.lastName;
+  const dispatch = useDispatch();
   const navigate = useNavigate();
-  const [modalOpen, setModalOpen] = useState(false);
-  const [redirectionLink, setRedirectionLink] = useState("");
+  const [scanPromptOpen, setScanPromptOpen] = useState(false);
+  const { mutate: checkSavedScan, isLoading } = useMutation(
+    () => dashboardService.hasSavedBodyScan(dispatch)
+  );
 
-  const handleContinueClick = () => {
-    if (
-      isGuestBodyScanPresent ||
-      isBodyScanPresent ||
-      isFaceScanPresent ||
-      isGuestFaceScanPresent
-    )
-      navigate(
-        `/home/suggestion?type=${
-          isBodyScanPresent || isGuestBodyScanPresent
-            ? CONSTANTS.APPAREL_TITLE
-            : CONSTANTS.COSMETICS_TITLE
-        }`
-      );
-    else {
-      setRedirectionLink(CONSTANTS.SIGN_UP_CATEGORIES);
-      setModalOpen(true);
-    }
+  const continueWithScanStatus = (hasSavedScan: boolean) => {
+    if (hasSavedScan) navigate("/categoryPage");
+    else setScanPromptOpen(true);
+  };
+
+  const handleContinue = () => {
+    checkSavedScan(undefined, {
+      onSuccess: continueWithScanStatus,
+      onError: () => {
+        const shopper = userDetails.id ? userDetails : guestDetails;
+        continueWithScanStatus(shopper.isBodyScanned === true);
+      },
+    });
   };
 
   return (
@@ -107,21 +103,28 @@ const HomePage = () => {
               guides ensure a smooth onboarding process.
             </p>
             <Button
-              className="px-2 py-1 mui_md:py-3 mui_md:px-5 bg-primaryDark rounded-lg mui_md:mt-5"
-              onClick={handleContinueClick}
+              className="px-2 py-1 mui_md:py-3 mui_md:px-5 rounded-lg mui_md:mt-5"
+              disabled={isLoading}
+              aria-busy={isLoading}
+              disableRipple
+              sx={{
+                "&, &:hover, &.Mui-disabled": { backgroundColor: "#07545A" },
+                "&.Mui-focusVisible": { outline: "2px solid white", outlineOffset: 2 },
+              }}
+              onClick={handleContinue}
             >
               <Typography className="font-Dhurjati max-sm:text-[18px] text-[22px] text-white text-bold">
                 Continue
               </Typography>
             </Button>
-            <RedirectionModal
-              open={modalOpen}
-              setOpen={setModalOpen}
-              redirection={redirectionLink}
-            />
           </Box>
         </Box>
       </Grid>
+      <RedirectionModal
+        open={scanPromptOpen}
+        onClose={() => setScanPromptOpen(false)}
+        onContinue={() => navigate("/signup", { state: { startBodyScan: true } })}
+      />
     </Grid>
   );
 };

@@ -6,22 +6,19 @@ import {
   Grid,
   Typography,
 } from "@mui/material";
-import { useSelector } from "react-redux";
-import { RootState } from "../../../../redux/rootReducer";
 
 interface Props {
   categories: any;
+  selectedCategory?: { type?: string; category?: { name?: string } };
   handleTypeCategory: (type: string) => void;
-  handleCategory: (category: any) => void;
+  handleCategory: (category: any, type?: string) => void;
 }
 const CategorySidebar: React.FC<Props> = ({
   categories,
+  selectedCategory,
   handleTypeCategory,
   handleCategory,
 }) => {
-  const selectedCategory = useSelector(
-    (state: RootState) => state.main.selectedCategory
-  );
   return (
     <Grid
       item
@@ -66,7 +63,7 @@ const CategorySidebar: React.FC<Props> = ({
                     key={item?.id}
                     className="pt-2"
                     onClick={() => {
-                      handleCategory(item);
+                      handleCategory(item, key);
                     }}
                   >
                     <Typography
@@ -113,7 +110,7 @@ const CategorySidebar: React.FC<Props> = ({
                   <li
                     key={item?.id}
                     onClick={() => {
-                      handleCategory(item);
+                      handleCategory(item, key);
                     }}
                   >
                     <Typography

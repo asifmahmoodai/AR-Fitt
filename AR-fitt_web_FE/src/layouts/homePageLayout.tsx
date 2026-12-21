@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Grid } from "@mui/material";
 import { useSelector } from "react-redux";
@@ -6,7 +6,7 @@ import { RootState } from "../redux/rootReducer";
 import HomeNavbar from "../components/HomePage/homeNavbar";
 import CONSTANTS from "../utils/constants/CONSTANTS";
 import UnauthorisedPage from "../pages/Unauthorised page/unauthorisedPage";
-import { jwtDecode } from "jwt-decode";
+import { isTokenValid } from "../utils/helpers/auth";
 
 const HomeLayout: React.FC = () => {
   const location = useLocation();
@@ -18,23 +18,11 @@ const HomeLayout: React.FC = () => {
     (state: RootState) => state.signup.guestDetails
   );
 
-  const [token, setToken] = useState(
-    localStorage.getItem(CONSTANTS.ACCESS_TOKEN)
-  );
-
-  const isTokenExpired = () => {
-    if (token) {
-      const exp = jwtDecode(token).exp;
-      if (exp) return exp < Math.floor(Date.now() / 1000);
-    } else return true;
-  };
-  useEffect(() => {
-    setToken(localStorage.getItem(CONSTANTS.ACCESS_TOKEN));
-  }, [userDetails, guestDetails]);
+  const token = localStorage.getItem(CONSTANTS.ACCESS_TOKEN);
 
   return (
     <>
-      {!isTokenExpired() && (userDetails.isSubscribed || guestDetails.id) ? (
+      {isTokenValid(token) && (userDetails.id || guestDetails.id) ? (
         <Grid
           className="p-2 h-screen overflow-auto flex justify-center"
           style={
@@ -50,7 +38,7 @@ const HomeLayout: React.FC = () => {
               : { backgroundColor: "white" }
           }
         >
-          <Grid className="max-w-[1440px] w-full min-h-screen">
+          <Grid className="max-w-[1440px] w-full min-h-full">
             <HomeNavbar />
             <Outlet />
           </Grid>

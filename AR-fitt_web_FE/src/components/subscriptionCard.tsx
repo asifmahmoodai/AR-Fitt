@@ -1,30 +1,37 @@
 /* eslint-disable @typescript-eslint/no-redeclare */
-import { Button, Grid } from "@mui/material";
-import CONSTANTS from "../utils/constants/CONSTANTS";
+import { useEffect, useState } from "react";
+import { Button, CircularProgress, Grid } from "@mui/material";
+import { isAxiosError } from "axios";
 import { useDispatch, useSelector } from "react-redux";
-import { setCurrentForm, setErrorMsg } from "../redux/signup/SignupActions";
-import { useNavigate } from "react-router-dom";
-import { useMutation } from "react-query";
+import { setErrorMsg } from "../redux/signup/SignupActions";
+import { useIsMutating, useMutation } from "react-query";
 import signupService from "../services/signup.service";
+import { RootState } from "../redux/rootReducer";
 import "../styles/signupStyles.css";
+import type { SubscriptionPlanComparison } from '../utils/subscriptionPlans';
 
 interface SubscriptionCard {
   title: string;
-  color: string;
-  icon: string;
-  price: string;
+  color?: string;
+  icon?: string;
+  price?: string;
+  comparison?: SubscriptionPlanComparison;
+  loadingPrice?: boolean;
 }
 
+const checkoutMutationKey = "subscription-checkout";
+
 const SubscriptionCard: React.FC<SubscriptionCard> = ({
-  color,
+  color = 'primaryLight',
   icon,
   title,
   price,
+  comparison,
+  loadingPrice = false,
 }) => {
   const dispatch = useDispatch();
-  const userDetails = useSelector((state: any) => state.signup.userDetails);
-  const email = userDetails.email;
-  const navigate = useNavigate();
+  const email = useSelector((state: RootState) => state.signup.userDetails?.email);
+  const checkoutPending = useIsMutating({ mutationKey: checkoutMutationKey }) > 0;
 
   const colorVariants = {
     pink: " bg-pink",
@@ -45,6 +52,7 @@ const SubscriptionCard: React.FC<SubscriptionCard> = ({
   };
 
   const getPriceId = () => {
+    if (comparison) return comparison.priceID;
     if (title === "One Time")
       return process.env.REACT_APP_ONE_TIME_PLAN_PRICE_ID;
     else if (title === "Monthly")
@@ -53,27 +61,61 @@ const SubscriptionCard: React.FC<SubscriptionCard> = ({
       return process.env.REACT_APP_QUARTERLY_PLAN_PRICE_ID;
     else return process.env.REACT_APP_YEARLY_PLAN_PRICE_ID;
   };
-  const { mutate: createSubscription } = useMutation(
-    async () => signupService.createSubscription(email, getPriceId() ?? ""),
+  const [redirecting, setRedirecting] = useState(false);
+  const { mutate: createSubscription, isLoading, reset } = useMutation(
+    checkoutMutationKey,
+    async (priceId: string) => {
+      const response = await signupService.createSubscription(email, priceId);
+      const destination = new URL(response.data?.message?.checkout_session_url);
+      if (destination.protocol !== "https:") {
+        throw new Error("Invalid checkout URL");
+      }
+      return destination.href;
+    },
     {
-      onSuccess: (res) => {
-        // set the page that will come after payment
-        window.location.href = res.data.message.checkout_session_url;
+      onSuccess: (url) => {
+        setRedirecting(true);
+        window.location.assign(url);
       },
-      onError: (err: any) => {
-        if (err?.response.data.message === "Unauthorized access") {
-          navigate("/");
-          dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
-          localStorage.clear();
-          sessionStorage.clear();
-        }
-        dispatch(setErrorMsg(err?.response.data.message));
+      onError: (error) => {
+        const response = isAxiosError<{ message?: string }>(error) ? error.response : undefined;
+        const message = response?.status === 401
+          ? "Please sign in again to subscribe."
+          : response?.data?.message;
+        dispatch(setErrorMsg(
+          typeof message === "string" && message
+            ? message
+            : "We couldn't open checkout. Please try again."
+        ));
       },
     }
   );
-  const handleClick = async (event: any) => {
-    // When the customer clicks on the button, redirect them to Checkout.
-    createSubscription();
+
+  useEffect(() => {
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        reset();
+        setRedirecting(false);
+      }
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, [reset]);
+
+  const opening = isLoading || redirecting;
+  const handleClick = () => {
+    if (checkoutPending || opening || loadingPrice) return;
+    if (!email) {
+      dispatch(setErrorMsg("Please sign in again to subscribe."));
+      return;
+    }
+    const priceId = getPriceId()?.trim();
+    if (!priceId) {
+      dispatch(setErrorMsg(`Checkout for the ${title} plan is currently unavailable.`));
+      return;
+    }
+    dispatch(setErrorMsg(null));
+    createSubscription(priceId);
   };
   return (
     <Grid
@@ -100,9 +142,9 @@ const SubscriptionCard: React.FC<SubscriptionCard> = ({
           (colorTextVariants as any)[color]
         } m-0  font-Montserrat flex justify-center items-center`}
       >
-        <p className="font-normal m-0 xs:text-4xl md:text-6xl flex">
+        <p className="font-normal m-0 text-3xl md:text-4xl flex">
           {" "}
-          £{price}
+          {loadingPrice ? "—" : comparison?.total ?? `£${price}`}
         </p>
 
         <p className="flex self-end">{getUnitPrice(title)}</p>
@@ -118,8 +160,14 @@ const SubscriptionCard: React.FC<SubscriptionCard> = ({
           borderRadius: "10px",
         }}
         onClick={handleClick}
+        disabled={checkoutPending || opening || loadingPrice || Boolean(comparison && !comparison.priceID)}
+        disableRipple
+        aria-busy={opening}
+        startIcon={opening ? <CircularProgress size={15} color="inherit" /> : undefined}
+        sx={{ whiteSpace: "nowrap", minHeight: 34, '&.Mui-disabled': { backgroundColor: '#e8e9eb', color: '#51555b', boxShadow: 'none' } }}
+        aria-label={`Subscribe to ${title.toLowerCase()}`}
       >
-        Subscribe
+        {loadingPrice ? "Loading price" : opening ? "Opening..." : comparison && !comparison.priceID ? "Checkout unavailable" : "Subscribe"}
       </Button>{" "}
     </Grid>
   );

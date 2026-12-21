@@ -45,13 +45,13 @@ export class InventoryCategoryRepository {
             ic.modified_at,
             (SELECT COUNT(*) FROM inventory_item ii 
              WHERE ii.category_id = ic.id 
-             AND (ii.gender IS NULL OR ii.gender = '' OR LOWER(ii.gender) = ${userGender})
+             AND (ii.gender IS NULL OR ii.gender = '' OR LOWER(ii.gender) IN (${userGender}, 'unisex', 'any'))
             ) as product_count
           FROM inventory_category ic
           WHERE ic.type = ${type}
           AND (SELECT COUNT(*) FROM inventory_item ii 
                WHERE ii.category_id = ic.id 
-               AND (ii.gender IS NULL OR ii.gender = '' OR LOWER(ii.gender) = ${userGender})
+               AND (ii.gender IS NULL OR ii.gender = '' OR LOWER(ii.gender) IN (${userGender}, 'unisex', 'any'))
               ) > 0
           ORDER BY ic.name ASC
         `;

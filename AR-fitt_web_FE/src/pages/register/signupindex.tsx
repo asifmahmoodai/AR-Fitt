@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import { useDispatch, useSelector } from "react-redux";
 import { useEffect } from "react";
-import BasicInformation from "../SignUp/basicInformation";
+import CreateAccount from "../SignUp/CreateAccount";
 import OtpVerification from "../SignUp/otpVerification";
 import SubscriptionPlans from "../SignUp/subscriptionPlans";
 import Scan from "../SignUp/scan";
@@ -21,7 +21,7 @@ const SignUp = () => {
 
   return (
     <>
-      {currentForm === CONSTANTS.SIGN_UP_BASIC_INFO ? <BasicInformation /> : ""}
+      {currentForm === CONSTANTS.SIGN_UP_BASIC_INFO ? <CreateAccount /> : ""}
       {currentForm === CONSTANTS.SIGN_UP_OTP_VERIFICATION ? (
         <OtpVerification />
       ) : (

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Hono } from 'hono';
+import { RecommendationController } from '../adapters/express/controllers/RecommendationController.js';
 import { curateApparel, normalizeSize } from '../usecases/inventory_item/CurateApparel.js';
 const product = (id, name, sizes = ['Medium'], colors = []) => ({ id, name, sizes: sizes.map(size => ({ size })), colors: colors.map(color => ({ color })) });
 
@@ -38,4 +40,31 @@ test('uses actual colour fields and whole words, preserves determinism, and caps
   assert.ok(result.items.every(p => p.id.startsWith('blue-')));
   assert.equal(result.items[0].matchReasons[1], 'Blue matches your recommended colours');
   assert.equal(result.eligibleCount, 9);
+});
+
+test('an unscanned user can browse the selected jeans interest without getting other pants', async () => {
+  const catalogue = [
+    { ...product('denim', 'Blue Jeans'), category: { name: 'Pants' }, imageUrls: [] },
+    { ...product('chinos', 'Cotton Chinos'), category: { name: 'Pants' }, imageUrls: [] },
+  ];
+  const controller = new RecommendationController({
+    prisma: {
+      user: { findUnique: async () => ({ gender: 'female', is_body_scanned: false }) },
+      user_body_image: { findUnique: async () => null },
+      $transaction: async read => read({ inventory_item: { findMany: async () => catalogue } }),
+    },
+  });
+  controller.getUserId = async () => 'catalogue-shopper';
+  const app = new Hono();
+  app.get('/recommendations', c => controller.list(
+    { query: c.req.query() },
+    { set: (key, value) => c.header(key, value), json: (body) => c.json(body) }
+  ));
+
+  const response = await app.request('/recommendations?interest=apparels-Jeans&browseWithoutProfile=true');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.view, 'catalogue');
+  assert.equal(body.hasProfile, false);
+  assert.deepEqual(body.data.map(item => item.id), ['denim']);
 });

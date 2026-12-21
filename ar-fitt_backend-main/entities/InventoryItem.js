@@ -10,10 +10,12 @@ export class InventoryItem {
     createdAt,
     modifiedAt,
     lensId,
-    gender
+    gender,
+    categoryName
   ) {
     this.id = id;
     this.categoryID = categoryID;
+    this.categoryName = categoryName;
     this.name = name;
     this.brand = brand;
     this.price = price;

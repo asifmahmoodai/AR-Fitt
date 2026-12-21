@@ -6,19 +6,16 @@ import CONSTANTS from "../../utils/constants/CONSTANTS";
 import {
   setCurrentForm,
   setErrorMsg,
-  setSubscriptionFailure,
   setSubscriptionSuccess,
 } from "../../redux/signup/SignupActions";
 import { useDispatch, useSelector } from "react-redux";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import signupService from "../../services/signup.service";
 import { useQuery } from "react-query";
 
 const SignupSuccess: React.FC = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const session_id = searchParams.get("session_id") ?? "";
   const userDetails = useSelector((state: any) => state.signup.userDetails);
   const isFaceScanPresent = userDetails.isFaceScanned;
   const isBodyScanPresent = userDetails.isBodyScanned;
@@ -31,14 +28,7 @@ const SignupSuccess: React.FC = () => {
     async () => signupService.getSubscriptionStatus(email, dispatch),
     {
       onSuccess: (res: any) => {
-        if (res.data.messageCode === "user_not_subscribed" && session_id) {
-
-          dispatch(setSubscriptionSuccess());
-          
-          // dispatch(setCurrentForm(CONSTANTS.SIGN_UP_SUBSCRIPTION));
-          // dispatch(setErrorMsg(res.data.message));
-          // dispatch(setSubscriptionFailure("User is not subscribed"));
-        } else if (res.data.messageCode === "user_subscribed") {
+        if (res.data.messageCode === "user_subscribed") {
           dispatch(setSubscriptionSuccess());
         }
       },

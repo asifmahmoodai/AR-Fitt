@@ -1,8 +1,15 @@
 import HTTPService from "./base.service";
 
 class DashboardService extends HTTPService {
+  async hasSavedBodyScan(dispatch: any): Promise<boolean> {
+    const { data } = await this.get(`${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/recommendations/scan-status`, dispatch);
+    return data.hasSavedScan === true || data.hasProfile === true;
+  }
   getRecommendations(id: string, dispatch: any) {
-    return this.get(`${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/recommendations?categoryID=${encodeURIComponent(id)}`, dispatch);
+    return this.get(`${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/recommendations?categoryID=${encodeURIComponent(id)}`, dispatch, { reportError: false });
+  }
+  getInterestRecommendations(interest: string, dispatch: any) {
+    return this.get(`${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/recommendations?${new URLSearchParams({ interest, browseWithoutProfile: "true" })}`, dispatch, { reportError: false });
   }
   getImageByEmail(email: any, type: string, dispatch: any) {
     return this.get(

@@ -7,6 +7,7 @@ import { setCurrentForm, setErrorMsg } from "../../redux/signup/SignupActions";
 import { useEffect, useState } from "react";
 import GuestLoginCard from "../../components/guestLoginCard";
 import CONSTANTS from "../../utils/constants/CONSTANTS";
+import { isTokenValid } from "../../utils/helpers/auth";
 
 const GetStarted: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -17,6 +18,7 @@ const GetStarted: React.FC = () => {
 
   useEffect(() => {
     dispatch(setErrorMsg(null));
+    if (isTokenValid(localStorage.getItem(CONSTANTS.ACCESS_TOKEN))) return;
     if (!session_id) {
       dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
     }
@@ -95,7 +97,8 @@ const GetStarted: React.FC = () => {
                 height: "50px",
               }}
               onClick={() => {
-                setOpen(true);
+                if (isTokenValid(localStorage.getItem(CONSTANTS.ACCESS_TOKEN))) navigate("/home");
+                else setOpen(true);
               }}
             >
               Continue As Guest

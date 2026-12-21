@@ -37,14 +37,26 @@ import {
   Add as AddIcon,
   SearchRounded, RefreshRounded, Inventory2Rounded, CategoryRounded, AutoAwesomeRounded, ViewListRounded, GridViewRounded,
 } from '@mui/icons-material';
+import { useQuery } from 'react-query';
+import { analyzeEyewearPhoto } from '../../utils/eyewearPhoto';
 import { useAdmin } from '../../context/adminContext';
-import { adminService, AdminProduct, CreateProductData } from '../../services/admin.service';
+import { adminError, adminService, AdminProduct, AdminStore, CreateProductData } from '../../services/admin.service';
 import { AdminEmptyState, AdminFilters, AdminPageHeader, AdminSelect, AdminStats } from './AdminUI';
 import { defaultProductFilters, filterProducts, ProductFilters } from '../../utils/adminFilters';
+import InventoryImport from './InventoryImport';
+import { isFabricFit, readFabricSettings } from '../../utils/fabricSettings';
 import { getProductImageUrl } from '../../utils/productImage';
+
+import { burgundyEyewear, EyewearConfig, inferEyewear, readEyewearConfig, writeEyewearConfig } from '../../utils/accessoryTryOn';
+import { getCatalogFit } from '../../utils/catalogFit';
 
 const ProductManagement: React.FC = () => {
   const { state, dispatch } = useAdmin();
+  const [stores, setStores] = useState<AdminStore[]>([]);
+  const [storeFilter, setStoreFilter] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [openDialog, setOpenDialog] = useState(false);
   const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
   const [formData, setFormData] = useState<CreateProductData>({
@@ -64,24 +76,41 @@ const ProductManagement: React.FC = () => {
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    return () => { if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl); };
+  }, [imagePreviewUrl]);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<ProductFilters>({ ...defaultProductFilters });
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
-  const filteredProducts = useMemo(() => filterProducts(state.products, filters), [state.products, filters]);
+  const filteredProducts = useMemo(() => filterProducts(state.products.filter(product => !storeFilter || product.store_id === storeFilter), filters), [state.products, filters, storeFilter]);
   const safePage = Math.min(page, Math.max(0, Math.ceil(filteredProducts.length / rowsPerPage) - 1));
   const visibleProducts = filteredProducts.slice(safePage * rowsPerPage, (safePage + 1) * rowsPerPage);
-  const filterCount = Object.entries(filters).filter(([key, value]) => key !== 'sort' && value !== '').length;
+  const filterCount = Number(!!storeFilter) + Object.entries(filters).filter(([key, value]) => key !== 'sort' && value !== '').length;
   const updateFilter = (key: keyof ProductFilters, value: string) => setFilters((current) => ({ ...current, [key]: value }));
-  const clearFilters = () => setFilters({ ...defaultProductFilters });
+  const clearFilters = () => { setFilters({ ...defaultProductFilters }); setStoreFilter(''); };
   const brands = Array.from(new Set(state.products.map((product) => product.brand?.trim()).filter(Boolean))).sort();
   const currencies = Array.from(new Set(state.products.map((product) => product.currency?.trim()).filter(Boolean))).sort();
   const invalidPrice = (filters.minPrice !== '' && Number(filters.minPrice) < 0) || (filters.maxPrice !== '' && Number(filters.maxPrice) < 0)
     || (filters.minPrice !== '' && filters.maxPrice !== '' && Number(filters.minPrice) > Number(filters.maxPrice));
+  const categoryName = state.categories.find(category => category.id === formData.categoryId)?.name;
+  const imageFit = getCatalogFit(categoryName, formData.name);
+  const tryOnPhoto = imagePreviewUrl || getProductImageUrl(formData.imageUrls?.[0]);
+  const eyewearAnalysis = useQuery(['admin-eyewear-photo', tryOnPhoto, formData.name],
+    async ({ signal }) => tryOnPhoto ? await analyzeEyewearPhoto(tryOnPhoto, formData.name, signal ?? new AbortController().signal) ?? null : null,
+    { enabled: openDialog && imageFit === 'glasses' && Boolean(tryOnPhoto), retry: false, staleTime: 5 * 60 * 1000 });
+  const savedEyewear = readEyewearConfig(formData.lensId);
+  const eyewearConfig = savedEyewear ?? eyewearAnalysis.data ?? inferEyewear(formData.name);
+  const updateEyewear = (patch: Partial<EyewearConfig>) => {
+    setFormData(current => {
+      const base = readEyewearConfig(current.lensId) ?? eyewearAnalysis.data ?? inferEyewear(current.name);
+      return { ...current, lensId: writeEyewearConfig({ ...base, ...patch }) };
+    });
+  };
   const productImage = (product: AdminProduct) =>
     getProductImageUrl(product.imageUrls?.[0]?.image_url) || '/assets/images/placeHolderImage.jpeg';
-  useEffect(() => { setPage(0); }, [filters]);
+  useEffect(() => { setPage(0); }, [filters, storeFilter]);
   
   // Dynamic form state for colors and sizes
   const [newColor, setNewColor] = useState({ color: '', colorHex: '#000000' });
@@ -147,6 +176,7 @@ const ProductManagement: React.FC = () => {
       setLoading(true);
       const products = await adminService.getProducts();
       dispatch({ type: 'SET_PRODUCTS', payload: products });
+      setAlert(current => current?.message === 'Failed to fetch products' ? null : current);
     } catch (error) {
       dispatch({ type: 'SET_ERROR', payload: 'Failed to fetch products' });
       setAlert({ type: 'error', message: 'Failed to fetch products' });
@@ -165,7 +195,18 @@ const ProductManagement: React.FC = () => {
   }, [dispatch]);
   useEffect(() => { void fetchProducts(); void fetchCategories(); }, [fetchProducts, fetchCategories]);
 
+  const fetchStores = useCallback(async () => {
+    try {
+      setStores(await adminService.getStores());
+    } catch (error) {
+      setAlert({ type: 'error', message: adminError(error, 'Could not load stores.') });
+    }
+  }, []);
+  useEffect(() => { void fetchStores(); }, [fetchStores]);
+
   const handleAdd = () => {
+    setSaveError('');
+    void fetchStores();
     setEditingProduct(null);
     setFormData({
       categoryId: '',
@@ -186,8 +227,13 @@ const ProductManagement: React.FC = () => {
   };
 
   const handleEdit = (product: AdminProduct) => {
+    setSaveError('');
+    void fetchStores();
     setEditingProduct(product);
     setFormData({
+      storeId: product.store_id,
+      sku: product.sku,
+      quantity: product.quantity ?? 0,
       categoryId: product.category_id || product.category?.id || '',
       name: product.name || '',
       brand: product.brand || '',
@@ -216,12 +262,25 @@ const ProductManagement: React.FC = () => {
   };
 
   const handleSubmit = async () => {
+    setSaving(true);
+    setSaveError('');
     try {
       const payload: CreateProductData = {
         ...formData,
         gender: formData.gender ? formData.gender : null,
+        lensId: imageFit === 'glasses' ? writeEyewearConfig(eyewearConfig)
+          : readEyewearConfig(formData.lensId) ? '' : !isFabricFit(imageFit) && readFabricSettings(formData.lensId)
+            ? readFabricSettings(formData.lensId)?.originalLens ?? '' : formData.lensId,
       };
       if (editingProduct) {
+        if (selectedImage) {
+          const uploaded = await adminService.uploadProductImage(editingProduct.id, selectedImage);
+          if (!uploaded?.image_url) throw new Error('The server did not return the uploaded product photo.');
+          payload.imageUrls = [uploaded.image_url];
+          setFormData(current => ({ ...current, imageUrls: payload.imageUrls ?? [] }));
+          setSelectedImage(null);
+          setImagePreviewUrl(null);
+        }
         const updatedProduct = await adminService.updateProduct(editingProduct.id, payload);
         dispatch({ type: 'UPDATE_PRODUCT', payload: updatedProduct });
         setAlert({ type: 'success', message: 'Product updated successfully' });
@@ -233,12 +292,11 @@ const ProductManagement: React.FC = () => {
         if (selectedImage) {
           try {
             await adminService.uploadProductImage(newProduct.id, selectedImage);
-            console.log('Image uploaded successfully');
             setAlert({ type: 'success', message: 'Product created and image uploaded successfully' });
             // Refresh products to get updated data with image
             fetchProducts();
           } catch (imageError) {
-            setAlert({ type: 'error', message: 'Product created but failed to upload image' });
+            setAlert({ type: 'error', message: 'Product created. ' + adminError(imageError, 'Could not clean and save the image.') });
           }
         } else {
           setAlert({ type: 'success', message: 'Product created successfully' });
@@ -249,7 +307,9 @@ const ProductManagement: React.FC = () => {
       setSelectedImage(null);
       setImagePreviewUrl(null);
     } catch (error) {
-      setAlert({ type: 'error', message: 'Failed to save product' });
+      setSaveError(adminError(error, 'Could not save product.'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -301,7 +361,9 @@ const ProductManagement: React.FC = () => {
             imageUrls: [{ id: uploadedImage.id, image_url: uploadedImageUrl }],
           } : current);
         }
-        setAlert({ type: 'success', message: 'Image uploaded successfully' });
+        setSelectedImage(null);
+        setImagePreviewUrl(null);
+        setAlert({ type: 'success', message: 'Cleaned image saved successfully' });
         // Refresh products to get updated data
         await fetchProducts();
       } else {
@@ -357,6 +419,7 @@ const ProductManagement: React.FC = () => {
     <Box>
       <AdminPageHeader title="Products" description="Keep your catalogue organized and your try-ons configured.">
         <Button variant="outlined" startIcon={<RefreshRounded />} onClick={() => { void fetchProducts(); void fetchCategories(); }}>Refresh</Button>
+        <Button variant="outlined" onClick={() => { void fetchStores(); setImportOpen(true); }}>Import CSV</Button>
         <Button variant="contained" startIcon={<AddIcon />} onClick={handleAdd}>Add product</Button>
       </AdminPageHeader>
       <AdminStats items={[
@@ -375,6 +438,11 @@ const ProductManagement: React.FC = () => {
         </Alert>
       )}
 
+      <Box sx={{ mb: 2, maxWidth: 280 }}>
+        <AdminSelect label="Store" value={storeFilter} onChange={setStoreFilter} options={[
+          { value: '', label: 'All stores' }, ...stores.map(store => ({ value: store.id, label: store.name })),
+        ]} />
+      </Box>
       <AdminFilters count={filterCount} onClear={clearFilters}>
         <Grid item xs={12} md={6}><TextField fullWidth size="small" label="Search products" placeholder="Name, brand, category, or ID" type="search" value={filters.search} onChange={(event) => updateFilter('search', event.target.value)} InputProps={{ startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> }} /></Grid>
         <Grid item xs={6} md={3}><AdminSelect label="Category" value={filters.category} onChange={(value) => updateFilter('category', value)} options={[{ value: '', label: 'All categories' }, ...state.categories.map((category) => ({ value: category.id, label: category.name })), { value: 'uncategorized', label: 'Uncategorized' }]} /></Grid>
@@ -406,6 +474,7 @@ const ProductManagement: React.FC = () => {
                 <TableCell>Target Gender</TableCell>
                 <TableCell>Brand</TableCell>
                 <TableCell>Price</TableCell>
+                <TableCell>Inventory</TableCell>
                 <TableCell>Colors</TableCell>
                 <TableCell>Sizes</TableCell>
                 <TableCell align="right">Actions</TableCell>
@@ -437,6 +506,12 @@ const ProductManagement: React.FC = () => {
                   <TableCell>
                     <Typography variant="body2" fontWeight="bold">
                       {formatPrice(product.price, product.currency)}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{product.quantity ?? 0} in stock</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {[product.store?.name, product.sku].filter(Boolean).join(' / ')}
                     </Typography>
                   </TableCell>
                   <TableCell>
@@ -482,7 +557,7 @@ const ProductManagement: React.FC = () => {
                   </TableCell>
                 </TableRow>
               ))}
-              {filteredProducts.length === 0 && <TableRow><TableCell colSpan={8}><AdminEmptyState title={state.products.length ? 'No products match these filters' : 'No products yet'} description={state.products.length ? 'Try a different search, category, or price range.' : 'Add your first product to get started.'} onClear={filterCount ? clearFilters : undefined} /></TableCell></TableRow>}
+              {filteredProducts.length === 0 && <TableRow><TableCell colSpan={9}><AdminEmptyState title={state.products.length ? 'No products match these filters' : 'No products yet'} description={state.products.length ? 'Try a different search, category, or price range.' : 'Add your first product to get started.'} onClear={filterCount ? clearFilters : undefined} /></TableCell></TableRow>}
             </TableBody>
           </Table>
         </TableContainer>
@@ -549,12 +624,26 @@ const ProductManagement: React.FC = () => {
       <TablePagination component="div" count={filteredProducts.length} page={safePage} rowsPerPage={rowsPerPage} rowsPerPageOptions={[10,25,50]} onPageChange={(_, next) => setPage(next)} onRowsPerPageChange={(event) => { setRowsPerPage(Number(event.target.value)); setPage(0); }} />
       </Paper>
 
+      {importOpen && <InventoryImport stores={stores} onClose={() => setImportOpen(false)} onImported={async count => {
+        setImportOpen(false);
+        setAlert({ type: 'success', message: `Imported ${count} products.` });
+        await fetchProducts();
+      }} />}
       {/* Product Dialog */}
-      <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="md" fullWidth>
+      <Dialog open={openDialog} onClose={saving || uploadingImage ? undefined : handleCloseDialog} maxWidth="md" fullWidth>
         <DialogTitle>
           {editingProduct ? 'Edit Product' : 'Add New Product'}
         </DialogTitle>
         <DialogContent>
+          {saveError && <Alert severity="error" sx={{ mb: 2 }}>{saveError}</Alert>}
+          <Stack spacing={2} sx={{ my: 2 }}>
+            <TextField select label="Store" value={formData.storeId ?? ''} onChange={event => setFormData({ ...formData, storeId: event.target.value || null })}>
+              <MenuItem value="">No store</MenuItem>
+              {stores.map(store => <MenuItem key={store.id} value={store.id}>{store.name}</MenuItem>)}
+            </TextField>
+            <TextField label="SKU" value={formData.sku ?? ''} onChange={event => setFormData({ ...formData, sku: event.target.value || null })} />
+            <TextField label="Stock quantity" type="number" inputProps={{ min: 0, step: 1 }} value={formData.quantity ?? 0} onChange={event => setFormData({ ...formData, quantity: Number(event.target.value) })} />
+          </Stack>
           <Grid container spacing={2} mt={1}>
             <Grid item xs={12} sm={6}>
               <TextField
@@ -647,14 +736,21 @@ const ProductManagement: React.FC = () => {
                 rows={3}
               />
             </Grid>
-             <Grid item xs={12}>
-               <TextField
-                 label="Lens ID"
-                 value={formData.lensId}
-                 onChange={(e) => setFormData({ ...formData, lensId: e.target.value })}
-                 fullWidth
-               />
-             </Grid>
+             {imageFit === undefined && categoryName && <Grid item xs={12}>
+               <Typography variant="body2" color="text.secondary">
+                 This category accepts product photos. Automatic try-on is unavailable for this item.
+               </Typography>
+             </Grid>}
+             {imageFit === 'glasses' ? <>
+               {eyewearConfig.frame === burgundyEyewear.frame && <Grid item xs={6}>
+                 <TextField type="color" label="Brow accent" value={eyewearConfig.accent ?? burgundyEyewear.accent}
+                   fullWidth InputLabelProps={{ shrink: true }}
+                   onChange={event => updateEyewear({ accent: event.target.value })} />
+               </Grid>}
+             </> : !isFabricFit(imageFit) && <Grid item xs={12}>
+               <TextField label="Lens ID" value={readEyewearConfig(formData.lensId) ? '' : formData.lensId}
+                 onChange={event => setFormData({ ...formData, lensId: event.target.value })} fullWidth />
+             </Grid>}
 
              {/* Dynamic Colors Section - Show for cosmetics categories */}
              {isCosmeticsCategory() && (
@@ -791,7 +887,7 @@ const ProductManagement: React.FC = () => {
                      {editingProduct ? 'Upload New Image:' : 'Upload Product Image:'}
                    </Typography>
                    <input
-                     accept="image/*"
+                     accept="image/jpeg,image/png,image/webp"
                      style={{ display: 'none' }}
                      id="image-upload"
                      type="file"
@@ -842,7 +938,7 @@ const ProductManagement: React.FC = () => {
                              disabled={uploadingImage}
                              startIcon={uploadingImage ? <CircularProgress size={20} /> : <AddIcon />}
                            >
-                             {uploadingImage ? 'Uploading...' : 'Upload Image'}
+                             {uploadingImage ? 'Cleaning and uploading...' : 'Upload Image'}
                            </Button>
                            <Button
                              variant="outlined"
@@ -886,8 +982,9 @@ const ProductManagement: React.FC = () => {
            </Grid>
          </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseDialog}>Cancel</Button>
-          <Button onClick={handleSubmit} variant="contained">
+          <Button disabled={saving || uploadingImage} onClick={handleCloseDialog}>Cancel</Button>
+          <Button disabled={saving || uploadingImage || eyewearAnalysis.isFetching} onClick={handleSubmit} variant="contained"
+            startIcon={saving && selectedImage ? <CircularProgress size={20} aria-label="Cleaning product photo" /> : undefined}>
             {editingProduct ? 'Update Product' : 'Create Product'}
           </Button>
         </DialogActions>

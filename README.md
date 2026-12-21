@@ -2,7 +2,7 @@
 
 **Virtual fashion try-on, personalized recommendations, and apparel and cosmetics discovery.**
 
-ARFitt combines a React shopping experience with camera-based try-on, body and face scanning flows, subscription billing, and an administration workspace for managing users, products, categories, and Android app releases.
+ARFitt combines a React shopping experience with camera-based try-on, body and face scanning flows, subscription billing, and an administration workspace for managing users, products, and categories.
 
 [Screenshots](#screenshots) · [Features](#features) · [Tech stack](#tech-stack) · [Local setup](#local-setup) · [Configuration](#configuration) · [Project structure](#project-structure)
 
@@ -31,7 +31,7 @@ Screenshots captured from the application running locally. Click an image to vie
 - **Apparel and cosmetics discovery:** browse categories, view product images and details, and explore suggested items.
 - **Curated apparel:** Suggestions shows up to four ranked picks per category using the saved scan's size, colours, and product shortlist, with reasons for each pick. Browse all opens the full category. New scans use current catalogue IDs and request at most four recommendations.
 - **Shareable products:** public `/product/:productId` links load product details without login and support guest checkout. Existing `/home/item?itemId=...` links also work in a fresh browser.
-- **Virtual try-on:** use Snap Camera Kit and product lens references to preview supported items through the camera.
+- **Virtual try-on:** preview supported items with Snap Camera Kit, or use the browser-based camera preview for demo glasses, sets, lockets, and earring combinations.
 - **Personalized recommendations:** body-image analysis supports size, color, and shirt recommendations through a separate Python service.
 - **Customer onboarding:** account registration, email OTP verification, subscription selection, scan flows, and guest access.
 - **Account recovery:** visible login recovery link, email reset instructions, expiring single-use reset tokens and password reset screens that work in a fresh browser.
@@ -78,7 +78,7 @@ Create `ar-fitt_backend-main/.env`:
 
 ```dotenv
 EXPRESS_APP_PORT=3001
-DATABASE_URL=postgresql://postgres:YOUR_DATABASE_PASSWORD@localhost:5432/arfitt?schema=public
+DATABASE_URL=postgresql://YOUR_DB_USER:YOUR_DB_PASSWORD@localhost:5432/arfitt?schema=public
 ALLOWED_ORIGIN_URL=http://localhost:3000
 SERVER_HOST_URL=http://localhost:3001
 SIGN_ACCESS_TOKEN_PRIVATE_KEY=REPLACE_WITH_A_LONG_RANDOM_ACCESS_TOKEN_SECRET
@@ -187,9 +187,9 @@ Add these to `ar-fitt_backend-main/.env` as needed:
 | `PAYMENT_SERVICE_SUCCESS_URL` | Checkout success redirect, including `session_id={CHECKOUT_SESSION_ID}` |
 | `PAYMENT_SERVICE_CANCEL_URL` | Checkout cancellation redirect |
 | `PAYMENT_SERVICE_WEBHOOK_API_KEY` | Stripe webhook signing secret |
+| `APK_RELEASES_DIR` | APK release storage directory; defaults to `app_releases` relative to the API working directory |
 | `RECOMMENDATION_SERVICE_URL` | Body scan service URL; defaults to `http://127.0.0.1:5000/recommend` |
 | `PRODUCT_IMAGES_DIR` | Product image storage directory; defaults to `product_images` relative to the API working directory |
-| `APK_RELEASES_DIR` | APK release storage directory; defaults to `app_releases` relative to the API working directory |
 
 For local Stripe webhook forwarding, with Stripe CLI installed and authenticated:
 
@@ -214,6 +214,18 @@ python get_user_size_latest.py
 ```
 
 The body-image controller calls `RECOMMENDATION_SERVICE_URL`, which defaults to `http://127.0.0.1:5000/recommend`. The recommendation service uses `OPENAI_MODEL` (default: `gpt-5.6-sol`) and a 45-second provider timeout. `REACT_APP_FRONT_BASE_URL` configures separate frontend AI endpoints, not this backend-to-backend request. Failed scans retain the captured photo and allow retry; they do not mark the account scanned.
+
+## iKawn clothing Try On
+
+1. Set `IKAWN_API_KEY` in the Node backend environment and restart the backend. Keep the key out of the web build and source control.
+2. Sign in as a verified subscriber and open **Try On** on a clothing product, or upload a garment in **Personal Try On**. The first Try On click opens iKawn directly. Stop the preview to download the generated video in browsers that support MediaRecorder.
+3. Use HTTPS for camera access, or localhost in development. The camera feed and garment reference are sent to iKawn after Start.
+
+Personal garment uploads and Admin Dashboard product image uploads require `OPENAI_API_KEY` in the backend environment. Personal Try On cleans the image as soon as a garment photo is selected, displays the result, and uses it for the iKawn session. The admin upload saves the cleaned WebP after OpenAI finishes. OpenAI image edits and iKawn live sessions are billed separately.
+
+The backend uses the Standard model and forwards queued session responses. The browser ends its foreground preview after one minute. Provider billing can start during connection setup. The admission cooldown is per Node process. Use a shared limit for a multi-instance deployment and configure provider-side credit controls.
+
+[iKawn quickstart](https://platform.ikawn.com/documentation/quickstart.md) and [browser SDK documentation](https://platform.ikawn.com/documentation).
 
 ## Application routes
 
@@ -291,7 +303,7 @@ The API package's `npm test` command is still a placeholder; use the direct Node
 
 - **Scanning:** the frontend expects `/full_body_check`, `/face_check`, and `/try_on` from another service. The included Flask recommendation service implements `/recommend` only.
 - **Recommendations:** body-image processing depends on the configured recommendation endpoint, API credentials, and its product CSV. Image-based size estimates are recommendations, not measured garment dimensions.
-- **Try-on:** camera permission, an enabled Camera Kit token, and valid product lens references are required.
+- **Try-on:** the demo accessory preview uses camera permission and loads the MediaPipe Face Landmarker model and runtime. Snap-based products require a Camera Kit token and valid lens references.
 - **Shopping checkout:** the current product checkout creates an order summary in frontend navigation state. Stripe integration handles subscriptions; product-order payment and persistent order storage are not implemented in this checkout flow.
 - **Storage:** product images and APK releases live on local disk. Preserve those directories when deploying. Admin sessions are held in process memory and are lost on API restart.
 

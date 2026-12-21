@@ -1,3 +1,5 @@
+import { AppReleaseController } from "./adapters/express/controllers/AppReleaseController.js";
+import { buildAppReleaseController } from "./frameworks/app_release/index.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createAppContext } from "./infra/config/environment/AppContext.js";
@@ -37,12 +39,12 @@ import { AdminCategoryController } from "./adapters/express/controllers/AdminCat
 import { buildAdminCategoryController } from "./frameworks/admin_category/index.js";
 import { AdminProductController } from "./adapters/express/controllers/AdminProductController.js";
 import { buildAdminProductController } from "./frameworks/admin_product/index.js";
-import { AppReleaseController } from "./adapters/express/controllers/AppReleaseController.js";
-import { buildAppReleaseController } from "./frameworks/app_release/index.js";
 
+import { StorePortalController } from "./adapters/express/controllers/StorePortalController.js";
 import { OrderController } from "./adapters/express/controllers/OrderController.js";
 import { PasswordRecoveryController } from "./adapters/express/controllers/PasswordRecoveryController.js";
 import { RecommendationController } from "./adapters/express/controllers/RecommendationController.js";
+import { TryOnController } from "./adapters/express/controllers/TryOnController.js";
 
 const app = new Hono();
 
@@ -52,6 +54,7 @@ app.use("*", async (c, next) => {
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowHeaders: [
       "Content-Type",
+      "Idempotency-Key",
       "Authorization",
       "X-Requested-With",
       "Accept",
@@ -75,7 +78,9 @@ InventoryItemController.registerRoutes(app, buildInventoryItemController);
 
 PasswordRecoveryController.registerRoutes(app);
 OrderController.registerRoutes(app);
+StorePortalController.registerRoutes(app);
 RecommendationController.registerRoutes(app);
+TryOnController.registerRoutes(app);
 UserController.registerRoutes(app, buildUserController);
 AuthorizationServiceController.registerRoutes(app, buildAuthorizationServiceController);
 GuestUserController.registerRoutes(app, buildGuestUserController);

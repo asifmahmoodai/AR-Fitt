@@ -1,6 +1,7 @@
 import { APIResponse } from "../../../infra/utils/api_response/APIResponse.js";
 import { APIResponseMessage } from "../../../infra/utils/api_response/APIResponseMessage.js";
 import { APIResponseConstants } from "../../../infra/utils/api_response/APIResponseConstants.js";
+import { CommonConstants } from "../../../infra/utils/common/Constants.js";
 
 export class SubscriptionStatusUseCase {
   constructor(userRepository, paymentServiceAdapter) {
@@ -30,32 +31,27 @@ export class SubscriptionStatusUseCase {
     }
     const user = repoReturnedValues[0];
 
-    // If session ID is provided, verify payment status with Stripe first
-    if (sessionID) {
-      console.log("Verifying checkout session:", sessionID);
-      const sessionResult = await this.paymentServiceAdapter.retrieveCheckoutSession(sessionID);
-      
-      if (sessionResult[0]) {
-        const session = sessionResult[0];
-        console.log("Checkout session status:", session.payment_status);
-        
-        // If payment is complete, mark user as subscribed
-        if (session.payment_status === 'paid' || session.payment_status === 'complete') {
-          console.log("Payment is complete, marking user as subscribed");
-          await this.userRepository.markeUserSubscribed(email);
+    let isSubscribed = user.getIsSubscribed();
+    if (!isSubscribed && sessionID) {
+      const [session] = await this.paymentServiceAdapter.retrieveCheckoutSession(sessionID);
+      if (session?.client_reference_id === user.getID() &&
+          session.mode === CommonConstants.CHECKOUT_MODE_SUBSCRIPTION &&
+          session.payment_status === "paid") {
+        const error = await this.userRepository.markeUserSubscribed(email);
+        if (error) {
           return new APIResponse(
             new APIResponseMessage(
-              APIResponseConstants.USER_SUBSCRIBED_MESSAGE,
-              APIResponseConstants.USER_SUBSCRIBED_MESSAGE_CODE
+              APIResponseConstants.INTERNAL_SERVER_ERROR_MESSAGE,
+              APIResponseConstants.INTERNAL_SERVER_ERROR_MESSAGE_CODE
             ),
-            APIResponseConstants.SUCCESS_STATUS_CODE
+            APIResponseConstants.INTERNAL_SERVER_ERROR_STATUS_CODE
           );
         }
+        isSubscribed = true;
       }
     }
 
-    // Standard check of subscription status in database
-    if (user.getIsSubscribed()) {
+    if (isSubscribed) {
       return new APIResponse(
         new APIResponseMessage(
           APIResponseConstants.USER_SUBSCRIBED_MESSAGE,

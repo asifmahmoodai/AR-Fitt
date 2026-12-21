@@ -25,9 +25,9 @@ export default function ForgotPassword() {
     <ContentArea title="Forgot password?">
       <Box component="form" onSubmit={submit} sx={{ width: '80%', maxWidth: 420, my: 'auto' }}>
         <Stack spacing={3}>
-          <Typography>Enter your account email and we’ll send a link to reset your password.</Typography>
+          <Typography>Enter your account email to request a password reset link.</Typography>
           {error && <Alert severity="error">{error}</Alert>}
-          {message && <Alert severity="success">{message} Check your inbox and spam folder. The link expires in 30 minutes.</Alert>}
+          {message && <Alert severity="success">{message}</Alert>}
           <TextField label="Email address" type="email" autoComplete="email" required fullWidth value={email} inputProps={{ maxLength: 254 }} onChange={e => setEmail(e.target.value)} />
           <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</Button>
           <Link component={RouterLink} to={loginPath} textAlign="center">Back to login</Link>

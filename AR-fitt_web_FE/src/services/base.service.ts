@@ -1,4 +1,4 @@
-import axios, { CancelTokenStatic, CancelTokenSource } from "axios";
+import axios, { AxiosRequestConfig, CancelTokenStatic, CancelTokenSource } from "axios";
 import CONSTANTS from "../utils/constants/CONSTANTS";
 import { setCurrentForm, setErrorMsg } from "../redux/signup/SignupActions";
 
@@ -17,15 +17,15 @@ export default class HTTPService {
   public get = async (
     url: string,
     dispatch: any,
-    param?: any
+    { reportError = true, ...config }: AxiosRequestConfig & { reportError?: boolean } = {}
   ): Promise<any> => {
     return axios
       .get(`${url}`, {
-        ...param,
+        ...config,
         cancelToken: this.source.token,
       })
       .catch((err: any) => {
-        if (err?.response.data.message === "Unauthorized access") {
+        if (err?.response?.data?.message === "Unauthorized access") {
           window.location.href = "/";
           dispatch(setCurrentForm(CONSTANTS.SIGN_UP_BASIC_INFO));
           Object.keys(localStorage).forEach((key) => {
@@ -36,7 +36,8 @@ export default class HTTPService {
           // localStorage.clear();
           sessionStorage.clear();
         }
-        dispatch(setErrorMsg(err?.response.data.message));
+        const message = err?.response?.data?.message;
+        if (reportError && typeof message === "string") dispatch(setErrorMsg(message));
         throw err;
       });
   };

@@ -1,6 +1,8 @@
 import "dotenv/config";
 import process from "process";
 import { buildPrismaClient } from "../../infra/db/prismaClient.js";
+import { seedCosmetics } from "./SeedCosmetics.js";
+import { seedAccessories } from "./SeedAccessories.js";
 
 const prisma = buildPrismaClient();
 
@@ -19,6 +21,8 @@ export class PopulateData {
     await this.insertInventoryItemSizes();
     await this.insertInventoryItemImages();
     await this.insertInventoryItemImagesURL();
+    await seedCosmetics(prisma);
+    await seedAccessories(prisma);
   }
 
   async insertInventoryCategories() {
@@ -40,6 +44,7 @@ export class PopulateData {
 
     try {
       await prisma.$transaction([
+        prisma.$executeRaw`INSERT INTO public.inventory_category ("id", "name", "description", "type", "created_at", "modified_at") VALUES('b557a413-48f7-4ffd-8de7-c5cc93117d52', 'Dresses', NULL, 'apparel', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT (id) DO NOTHING;`,
         prisma.$executeRaw`INSERT INTO public.inventory_category ("id", "name", "description", "type", "created_at", "modified_at") VALUES('8c8d034c-cf5e-45a4-9cef-ca95c0274f27', 'Shirts', NULL , 'apparel', '2024-06-08T23:55:17+05:00', '2024-06-08T23:55:17+05:00');`,
         prisma.$executeRaw`INSERT INTO public.inventory_category ("id", "name", "description", "type", "created_at", "modified_at") VALUES('b98fd639-c6a7-46ee-971a-c7f484dcfde2', 'Pants', NULL, 'apparel', '2024-06-08T23:55:17+05:00', '2024-06-08T23:55:17+05:00');`,
         prisma.$executeRaw`INSERT INTO public.inventory_category ("id", "name", "description", "type", "created_at", "modified_at") VALUES('1a34676c-f0f9-4349-911b-56d700220298', 'Shoes', NULL, 'apparel', '2024-06-08T23:55:17+05:00', '2024-06-08T23:55:17+05:00');`,
@@ -83,6 +88,7 @@ export class PopulateData {
 
     try {
       await prisma.$transaction([
+        prisma.$executeRaw`INSERT INTO public.inventory_demo_category ("category_id", "is_demo_item", "created_at", "modified_at") VALUES('b557a413-48f7-4ffd-8de7-c5cc93117d52', true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT (category_id) DO NOTHING;`,
         prisma.$executeRaw`INSERT INTO public.inventory_demo_category ("category_id", "is_demo_item", "created_at", "modified_at") VALUES('8c8d034c-cf5e-45a4-9cef-ca95c0274f27', true, '2024-06-08T23:55:17+05:00', '2024-06-08T23:55:17+05:00');`,
         prisma.$executeRaw`INSERT INTO public.inventory_demo_category ("category_id", "is_demo_item", "created_at", "modified_at") VALUES('b98fd639-c6a7-46ee-971a-c7f484dcfde2', true, '2024-06-08T23:55:17+05:00', '2024-06-08T23:55:17+05:00');`,
         prisma.$executeRaw`INSERT INTO public.inventory_demo_category ("category_id", "is_demo_item", "created_at", "modified_at") VALUES('1a34676c-f0f9-4349-911b-56d700220298', true, '2024-06-08T23:55:17+05:00', '2024-06-08T23:55:17+05:00');`,
@@ -128,7 +134,7 @@ export class PopulateData {
       await prisma.$transaction([
         prisma.$executeRaw`INSERT INTO public.inventory_item ("id", "category_id", "name", "brand", "price", "currency", "description", "lens_id") VALUES('555e3f63-f927-4b76-93cd-098ee5fbde4e', '8c8d034c-cf5e-45a4-9cef-ca95c0274f27', 'Round-neck Shirt', 'Gucci', '12.05', 'gbp', NULL, '');`,
         prisma.$executeRaw`INSERT INTO public.inventory_item ("id", "category_id", "name", "brand", "price", "currency", "description", "lens_id") VALUES('280f0550-5ac4-4f55-8777-6b46db6e27a3', '8c8d034c-cf5e-45a4-9cef-ca95c0274f27', 'Flower Shirt', 'Versace', '10.00', 'gbp', NULL, '');`,
-        prisma.$executeRaw`INSERT INTO public.inventory_item ("id", "category_id", "name", "brand", "price", "currency", "description", "lens_id") VALUES('aec77d9e-c1d0-4678-82b2-60c6f33531ae', '8c8d034c-cf5e-45a4-9cef-ca95c0274f27', 'V-neck Shirt', 'Gucci', '20.00', 'gbp', NULL, '');`,
+        prisma.$executeRaw`INSERT INTO public.inventory_item ("id", "category_id", "name", "brand", "price", "currency", "description", "lens_id") VALUES('aec77d9e-c1d0-4678-82b2-60c6f33531ae', 'b557a413-48f7-4ffd-8de7-c5cc93117d52', 'V-Neck Frock', 'Gucci', '20.00', 'gbp', NULL, '');`,
         prisma.$executeRaw`INSERT INTO public.inventory_item ("id", "category_id", "name", "brand", "price", "currency", "description", "lens_id") VALUES('5fecd45a-016b-41b2-ae2c-4a74d878963d', '8c8d034c-cf5e-45a4-9cef-ca95c0274f27', 'Wild Shark Shirt', 'Bata', '5.00', 'gbp', NULL, '');`,
         prisma.$executeRaw`INSERT INTO public.inventory_item ("id", "category_id", "name", "brand", "price", "currency", "description", "lens_id") VALUES('55d70f75-c9b3-46a0-a2b5-09e9bfe9830a', '8c8d034c-cf5e-45a4-9cef-ca95c0274f27', 'Shinning Star Shirt', 'Levis', '3.00', 'gbp', NULL, '');`,
         prisma.$executeRaw`INSERT INTO public.inventory_item ("id", "category_id", "name", "brand", "price", "currency", "description", "lens_id") VALUES('2f97defc-964c-45b8-b8e4-5ce85892cd90', 'b98fd639-c6a7-46ee-971a-c7f484dcfde2', 'Blue Fainted Jeans', 'Gucci', '20.00', 'gbp', NULL, '');`,

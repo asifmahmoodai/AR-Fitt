@@ -12,7 +12,6 @@ body {
   -moz-osx-font-smoothing: grayscale;
   background-color: white;
   position: relative; /* Required for pseudo-element positioning */
-  overflow: scroll;
 }
 
 body::before {

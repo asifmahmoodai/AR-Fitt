@@ -3,15 +3,17 @@ import { mountExpressController } from '../../hono/expressCompat.js';
 import { EmailServiceAdapter } from '../../email_service/EmailServiceAdapter.js';
 import { hashPassword } from '../../../middleware/crypto/passwordHashing.js';
 
-const genericMessage = 'If an account exists for this email, you will receive a password reset link.';
 const digest = token => createHash('sha256').update(token).digest('hex');
 const requests = new Map();
 
 export class PasswordRecoveryController {
-  constructor(context, mail = new EmailServiceAdapter(context.config)) {
+  constructor(context, mail) {
     this.prisma = context.prisma;
-    this.config = context.config;
-    this.mail = mail;
+    this.config = {
+      ...context.config,
+      FORGET_PASSWORD_EMAIL_SENDER: context.config.RECOVERY_EMAIL_SENDER || context.config.FORGET_PASSWORD_EMAIL_SENDER,
+    };
+    this.mail = mail ?? new EmailServiceAdapter(this.config);
   }
   async request(req, res) {
     const email = String(req.body?.email ?? req.query.email ?? '').trim();
@@ -24,13 +26,14 @@ export class PasswordRecoveryController {
     if (requests.size >= 10000) return res.status(429).json({ message: 'Please try again later.' });
     requests.set(key, now + 60000);
     const smtpReady = this.config.SMTP_HOST && this.config.SMTP_USER && this.config.SMTP_PASSWORD;
-    if (!smtpReady && (!this.config.EMAIL_SERVICE_API_KEY_VALUE || !this.config.FORGET_PASSWORD_EMAIL_SENDER)) return res.status(503).json({ message: 'Password recovery email is temporarily unavailable. Please contact support.' });
+    const localDelivery = !smtpReady && this.config.LOCAL_RECOVERY_MAIL_DIR && !this.config.EMAIL_SERVICE_API_KEY_VALUE;
     const user = await this.prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
-    if (!user?.email) return res.json({ message: genericMessage });
+    if (!user?.email) return res.status(404).json({ message: 'No account exists for this email address.' });
     const credential = await this.prisma.user_credential.findUnique({ where: { user_email: user.email } });
-    if (!credential) return res.json({ message: genericMessage });
+    if (!credential) return res.status(400).json({ message: 'This account has no password to reset. Use your original sign-in method.' });
+    if (!smtpReady && !localDelivery && (!this.config.EMAIL_SERVICE_API_KEY_VALUE || !this.config.FORGET_PASSWORD_EMAIL_SENDER)) return res.status(503).json({ message: 'Password recovery email is temporarily unavailable. Please contact support.' });
     const recent = await this.prisma.password_reset.findFirst({ where: { user_email: user.email, created_at: { gt: new Date(now - 60000) } } });
-    if (recent) return res.json({ message: genericMessage });
+    if (recent) return res.status(429).json({ message: 'Please wait a minute before requesting another reset link.' });
     const token = randomBytes(32).toString('hex');
     const template = this.config.FORGET_PASSWORD_URL || `${this.config.ALLOWED_ORIGIN_URL}/reset-password?token=%s`;
     const url = new URL(template.replace('%s', token));
@@ -44,7 +47,10 @@ export class PasswordRecoveryController {
       await this.prisma.password_reset.deleteMany({ where: { token_hash } });
       return res.status(503).json({ message: 'We could not send the recovery email. Please try again later.' });
     }
-    return res.json({ message: genericMessage });
+    const destination = localDelivery
+      ? 'A reset link was saved on this PC. Open the newest message in the local recovery folder.'
+      : 'A reset link was sent. Check your inbox and spam folder.';
+    return res.json({ message: `${destination} The link expires in 30 minutes.` });
   }
   async reset(req, res) {
     // The token identifies the account; never trust a client-supplied email.

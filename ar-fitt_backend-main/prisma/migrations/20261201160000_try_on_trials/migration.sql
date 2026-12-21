@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS "try_on_trial" (
+  "user_id" TEXT PRIMARY KEY REFERENCES "user"("id") ON DELETE CASCADE,
+  "uses" INTEGER NOT NULL DEFAULT 0 CHECK ("uses" >= 0)
+);
