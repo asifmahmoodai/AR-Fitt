@@ -37,7 +37,8 @@ import {
   Add as AddIcon,
   SearchRounded, RefreshRounded, Inventory2Rounded, CategoryRounded, AutoAwesomeRounded, ViewListRounded, GridViewRounded,
 } from '@mui/icons-material';
-import { useQuery } from 'react-query';
+import { useQuery, useQueryClient } from 'react-query';
+import { invalidateCatalogue } from '../../utils/invalidateCatalogue';
 import { analyzeEyewearPhoto } from '../../utils/eyewearPhoto';
 import { useAdmin } from '../../context/adminContext';
 import { adminError, adminService, AdminProduct, AdminStore, CreateProductData } from '../../services/admin.service';
@@ -51,6 +52,7 @@ import { burgundyEyewear, EyewearConfig, inferEyewear, readEyewearConfig, writeE
 import { getCatalogFit } from '../../utils/catalogFit';
 
 const ProductManagement: React.FC = () => {
+  const queryClient = useQueryClient();
   const { state, dispatch } = useAdmin();
   const [stores, setStores] = useState<AdminStore[]>([]);
   const [storeFilter, setStoreFilter] = useState('');
@@ -253,6 +255,7 @@ const ProductManagement: React.FC = () => {
     if (window.confirm('Are you sure you want to delete this product?')) {
       try {
         await adminService.deleteProduct(productId);
+        void invalidateCatalogue(queryClient);
         dispatch({ type: 'DELETE_PRODUCT', payload: productId });
         setAlert({ type: 'success', message: 'Product deleted successfully' });
       } catch (error) {
@@ -276,6 +279,7 @@ const ProductManagement: React.FC = () => {
         if (selectedImage) {
           const uploaded = await adminService.uploadProductImage(editingProduct.id, selectedImage);
           if (!uploaded?.image_url) throw new Error('The server did not return the uploaded product photo.');
+          void invalidateCatalogue(queryClient);
           payload.imageUrls = [uploaded.image_url];
           setFormData(current => ({ ...current, imageUrls: payload.imageUrls ?? [] }));
           setSelectedImage(null);
@@ -283,15 +287,18 @@ const ProductManagement: React.FC = () => {
         }
         const updatedProduct = await adminService.updateProduct(editingProduct.id, payload);
         dispatch({ type: 'UPDATE_PRODUCT', payload: updatedProduct });
+        void invalidateCatalogue(queryClient);
         setAlert({ type: 'success', message: 'Product updated successfully' });
       } else {
         const newProduct = await adminService.createProduct(payload);
         dispatch({ type: 'ADD_PRODUCT', payload: newProduct });
+        void invalidateCatalogue(queryClient);
         
         // Upload image if one was selected for new product
         if (selectedImage) {
           try {
             await adminService.uploadProductImage(newProduct.id, selectedImage);
+            void invalidateCatalogue(queryClient);
             setAlert({ type: 'success', message: 'Product created and image uploaded successfully' });
             // Refresh products to get updated data with image
             fetchProducts();
@@ -353,6 +360,7 @@ const ProductManagement: React.FC = () => {
       if (editingProduct) {
         // Upload image for existing product
         const uploadedImage = await adminService.uploadProductImage(editingProduct.id, selectedImage);
+        void invalidateCatalogue(queryClient);
         const uploadedImageUrl = uploadedImage?.image_url;
         if (uploadedImageUrl) {
           setFormData((current) => ({ ...current, imageUrls: [uploadedImageUrl] }));
@@ -385,6 +393,7 @@ const ProductManagement: React.FC = () => {
     
     try {
       await adminService.deleteProductImage(editingProduct.id);
+      void invalidateCatalogue(queryClient);
       setFormData((current) => ({ ...current, imageUrls: [] }));
       setEditingProduct((current) => current ? { ...current, imageUrls: [] } : current);
       setAlert({ type: 'success', message: 'Image deleted successfully' });

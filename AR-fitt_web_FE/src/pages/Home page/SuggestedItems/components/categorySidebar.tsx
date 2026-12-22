@@ -41,7 +41,7 @@ const CategorySidebar: React.FC<Props> = ({
         Categories
       </Typography>
       {Object.keys(categories).map((key) => (
-        <>
+        <React.Fragment key={key}>
           <div className="mt-4 max-mui_md:hidden">
             <Typography
               variant="body1"
@@ -86,8 +86,8 @@ const CategorySidebar: React.FC<Props> = ({
             sx={{ boxShadow: "none" }}
           >
             <AccordionSummary
-              id="panel-header"
-              aria-controls="panel-content"
+              id={`catalogue-${key.toLowerCase()}-header`}
+              aria-controls={`catalogue-${key.toLowerCase()}-content`}
               className={`font-Dhurjati font-thin text-[150%] ${
                 selectedCategory?.type === key
                   ? "text-primaryDark"
@@ -128,7 +128,7 @@ const CategorySidebar: React.FC<Props> = ({
               </ul>
             </AccordionDetails>
           </Accordion>
-        </>
+        </React.Fragment>
       ))}
     </Grid>
   );

@@ -32,11 +32,14 @@ import {
   Delete as DeleteIcon,
   Add as AddIcon,
 } from '@mui/icons-material';
+import { useQueryClient } from 'react-query';
+import { invalidateCatalogue } from '../../utils/invalidateCatalogue';
 import { useAdmin } from '../../context/adminContext';
 import { adminService, AdminCategory, CreateCategoryData } from '../../services/admin.service';
 import { AdminPageHeader } from './AdminUI';
 
 const CategoryManagement: React.FC = () => {
+  const queryClient = useQueryClient();
   const { state, dispatch } = useAdmin();
   const [openDialog, setOpenDialog] = useState(false);
   const [editingCategory, setEditingCategory] = useState<AdminCategory | null>(null);
@@ -88,6 +91,7 @@ const CategoryManagement: React.FC = () => {
       try {
         await adminService.deleteCategory(categoryId);
         dispatch({ type: 'DELETE_CATEGORY', payload: categoryId });
+        void invalidateCatalogue(queryClient);
         setAlert({ type: 'success', message: 'Category deleted successfully' });
       } catch (error) {
         setAlert({ type: 'error', message: 'Failed to delete category' });
@@ -106,6 +110,7 @@ const CategoryManagement: React.FC = () => {
         dispatch({ type: 'ADD_CATEGORY', payload: newCategory });
         setAlert({ type: 'success', message: 'Category created successfully' });
       }
+      void invalidateCatalogue(queryClient);
       setOpenDialog(false);
       setEditingCategory(null);
     } catch (error) {

@@ -8,10 +8,14 @@ import ItemCard from '../../../components/atomicComponents/ItemCard';
 import { RootState } from '../../../redux/rootReducer';
 import { setSelectedCategory } from '../../../redux/main/mainActions';
 import dashboardService from '../../../services/dashboard.service';
-import { catalogueTypes, getCatalogueInterest, jewelryCategories, lastCatalogueInterest, normalizeCatalogueType } from '../../../utils/catalogueInterests';
+import { catalogueTypes, getCatalogueInterest, lastCatalogueInterest, normalizeCatalogueType } from '../../../utils/catalogueInterests';
 
 type Category = { id: string; name: string; type: string };
-type CatalogueItem = { id: string; name: string };
+type CatalogueItem = { id: string; name: string; modifiedAt?: string; createdAt?: string };
+
+function lastProductUpdate(item: CatalogueItem) {
+  return Date.parse(item.modifiedAt || item.createdAt || "") || 0;
+}
 
 function responseStatus(error: unknown) {
   return (error as { response?: { status?: number } } | null)?.response?.status;
@@ -29,7 +33,9 @@ const SuggestedItems = () => {
   const interestKey = lastCatalogueInterest(params.getAll('interest')) || '';
   const interest = getCatalogueInterest(interestKey);
   const type = interest?.type || normalizeCatalogueType(params.get('type'));
-  const browseAll = params.get('view') === 'all';
+  const accessoryCatalogue = !interest && location.pathname === '/home/catalogue' && (type === 'Jewelry' || type === 'Glasses');
+  const view = params.get('view');
+  const browseAll = view === 'all' || (accessoryCatalogue && view !== 'picks');
   const curated = (type === 'Apparel' && (Boolean(interest) || !browseAll)) || (type === 'Glasses' && !browseAll);
   const selectedCategory = useSelector((state: RootState) => state.main.selectedCategory);
   const userDetails = useSelector((state: RootState) => state.signup.userDetails);
@@ -39,22 +45,23 @@ const SuggestedItems = () => {
     queryKey: ['catalogue-categories', kind, userId],
     queryFn: async (): Promise<Category[]> => {
       const { data } = await dashboardService.getCategories(kind.toLowerCase(), dispatch, userId);
-      const list: Category[] = data?.message || [];
-      return kind === 'Jewelry' ? list.filter(category => jewelryCategories.includes(category.name.trim().toLowerCase())) : list;
+      return data?.message || [];
     },
     enabled: Boolean(userId),
     retry: (failures: number, error: unknown) => failures < 3 && !isMissingInventory(error),
   }))) as UseQueryResult<Category[], unknown>[];
   const categories: Record<string, Category[]> = {};
   catalogueTypes.forEach((kind, index) => {
-    const list = categoryQueries[index].data;
-    if (list?.length) categories[kind] = list;
+    categories[kind] = categoryQueries[index].data ?? [];
   });
   const browsingInterest = Boolean(interest && !curated);
   const interestCategories = interest ? (categories[type] || []).filter(category =>
     !interest?.categories || interest.categories.includes(category.name.trim().toLowerCase())) : [];
-  const requestedId = params.get('categoryId') || (selectedCategory?.type === type ? selectedCategory.category?.id : '');
-  const category = categories[type]?.find(item => item.id === requestedId) || categories[type]?.[0];
+  const requestedId = params.get('categoryId') || (!accessoryCatalogue && selectedCategory?.type === type ? selectedCategory.category?.id : '');
+  const category = categories[type].find(item => item.id === requestedId) || (!accessoryCatalogue ? categories[type][0] : undefined);
+  const browsingAccessoryGroup = accessoryCatalogue && !category;
+  const recommendationInterest = interest && curated ? interestKey
+    : browsingAccessoryGroup && curated ? 'accessories-Glasses' : '';
   const categoryId = category?.id || '';
   const categoryName = category?.name || '';
   const activeCategories = categoryQueries[catalogueTypes.indexOf(type)];
@@ -74,20 +81,21 @@ const SuggestedItems = () => {
   const inventory = useQuery(interest
     ? ['interest-products', interestKey, userId, curated, interestCategories.map(category => category.id)]
     : ['category-products', type, categoryId, userId, curated], async () => {
-    if (interest && curated) return dashboardService.getInterestRecommendations(interestKey, dispatch);
+    if (recommendationInterest) return dashboardService.getInterestRecommendations(recommendationInterest, dispatch);
     return curated
       ? dashboardService.getRecommendations(categoryId, dispatch)
       : dashboardService.getInventory(categoryId, dispatch, userId);
   }, {
-    enabled: Boolean(userId && !browsingInterest && (interest || categoryId)), retry: false,
+    enabled: Boolean(userId && !browsingInterest && (interest || categoryId || recommendationInterest)), retry: false,
   });
   const status = responseStatus(inventory.error);
   const fallback = Boolean(interest && curated && inventory.isError &&
     (status === undefined || status === 400 || status === 404 || status >= 500));
-  const showInterestCatalogue = browsingInterest || fallback;
-  const usesCatalogue = !interest || showInterestCatalogue;
-  const interestCatalogue = useQuery(['interest-catalogue', interestKey, userId, interestCategories.map(item => item.id)], async () => {
-    const groups = await Promise.all(interestCategories.map(async category => {
+  const showGroupCatalogue = browsingInterest || fallback || (browsingAccessoryGroup && browseAll);
+  const usesCatalogue = !interest || showGroupCatalogue;
+  const groupCategories = interest ? interestCategories : categories[type];
+  const groupCatalogue = useQuery(['interest-catalogue', interestKey || type, userId, groupCategories.map(item => item.id)], async () => {
+    const groups = await Promise.all(groupCategories.map(async category => {
       try {
         const { data } = await dashboardService.getInventory(category.id, dispatch, userId);
         const items: CatalogueItem[] = data?.message || [];
@@ -101,16 +109,17 @@ const SuggestedItems = () => {
         throw error;
       }
     }));
-    return Array.from(new Map(groups.flat().map(item => [item.id, item])).values());
+    const products = Array.from(new Map(groups.flat().map(item => [item.id, item])).values());
+    return browsingAccessoryGroup ? products.sort((a, b) => lastProductUpdate(b) - lastProductUpdate(a)) : products;
   }, {
-    enabled: Boolean(userId && showInterestCatalogue && interestCategories.length), retry: false,
+    enabled: Boolean(userId && showGroupCatalogue && groupCategories.length), retry: false,
   });
   const response = inventory.data?.data;
-  const items = (showInterestCatalogue ? interestCatalogue.data : curated ? response?.data : response?.message) || [];
+  const items = (showGroupCatalogue ? groupCatalogue.data : curated ? response?.data : response?.message) || [];
   const ranked = curated && !fallback && Boolean(response) && response?.view !== 'catalogue';
-  const loading = (showInterestCatalogue ? interestCatalogue.isFetching : inventory.isFetching) || (usesCatalogue && activeCategories.isFetching);
+  const loading = (showGroupCatalogue ? groupCatalogue.isFetching : inventory.isFetching) || (usesCatalogue && activeCategories.isFetching);
   const categoryLoadFailed = usesCatalogue && activeCategories.isError && !isMissingInventory(activeCategories.error);
-  const loadFailed = categoryLoadFailed || (showInterestCatalogue ? interestCatalogue.isError : inventory.isError);
+  const loadFailed = categoryLoadFailed || (showGroupCatalogue ? groupCatalogue.isError : inventory.isError && !isMissingInventory(inventory.error));
   const chooseCategory = (category: Category, categoryType = category.type) => {
     const nextType = normalizeCatalogueType(categoryType);
     const search = new URLSearchParams(location.search);
@@ -121,13 +130,19 @@ const SuggestedItems = () => {
   };
   const chooseView = (all: boolean) => {
     const search = new URLSearchParams(location.search);
-    if (all) search.set('view', 'all'); else search.delete('view');
+    if (all) search.set('view', 'all');
+    else if (accessoryCatalogue) search.set('view', 'picks');
+    else search.delete('view');
     navigate(`${location.pathname}?${search}`, { state: location.state });
   };
 
   return <Grid container className="w-full flex max-mui_sm:flex-col max-mui_sm:gap-0 gap-4 pb-10">
-    <CategorySidebar categories={categories} selectedCategory={interest ? undefined : selectedCategory} handleTypeCategory={nextType => {
-      if (categories[nextType]?.length) chooseCategory(categories[nextType][0], nextType);
+    <CategorySidebar categories={categories} selectedCategory={interest ? undefined : { type, category }} handleTypeCategory={nextType => {
+      if (nextType === 'Jewelry' || nextType === 'Glasses' || !categories[nextType]?.length) {
+        navigate(`/home/catalogue?type=${encodeURIComponent(nextType)}`, { state: location.state });
+      } else {
+        chooseCategory(categories[nextType][0], nextType);
+      }
     }} handleCategory={(category, categoryType) => chooseCategory(category, categoryType)} />
     <Grid item xs={12} md={7} lg={8.5} className="p-0 m-0">
       <Stack spacing={2} sx={{ my: 3 }}>
@@ -149,7 +164,7 @@ const SuggestedItems = () => {
             </>}
         </Alert>}
         {loading && <CircularProgress aria-label="Loading suggestions" />}
-        {loadFailed && <Alert severity="error">Unable to load these products. <Button onClick={() => categoryLoadFailed ? activeCategories.refetch() : showInterestCatalogue ? interestCatalogue.refetch() : inventory.refetch()}>Retry</Button></Alert>}
+        {loadFailed && <Alert severity="error">Unable to load these products. <Button onClick={() => categoryLoadFailed ? activeCategories.refetch() : showGroupCatalogue ? groupCatalogue.refetch() : inventory.refetch()}>Retry</Button></Alert>}
       </Stack>
       {!loading && !loadFailed && <Grid container gap={2} className="flex flex-wrap w-full max-mui_md:justify-center">
         {items.length ? items.map((item: any) => <Grid item key={item.id} className="w-[100%] mui_sm:w-[45%] mui_md:w-[48%] mui_lg:w-[32%] min-h-[320px]">
