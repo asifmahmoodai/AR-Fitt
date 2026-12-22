@@ -1,4 +1,4 @@
-import { AppRelease } from './appRelease.service';
+import { AppRelease, IOSAppRelease } from './appRelease.service';
 import { isAxiosError } from 'axios';
 import adminAuthService from './adminAuth.service';
 
@@ -12,13 +12,12 @@ export interface AdminUser {
   dob: string;
   isVerified: boolean;
   isSubscribed: boolean;
+  isGuest: boolean;
   isBodyScanned: boolean;
   isFaceScanned: boolean;
   role: string;
   createdAt: string;
   modifiedAt: string;
-  tryOnLimit?: number;
-  tryOnUses?: number;
 }
 
 export interface AdminStore {
@@ -93,8 +92,6 @@ export interface AdminCategory {
   type: string;
   createdAt: string;
   modifiedAt: string;
-  tryOnLimit?: number;
-  tryOnUses?: number;
 }
 
 export interface CreateProductData {
@@ -134,7 +131,6 @@ export interface UpdateUserData {
   phone: string;
   gender: string;
   role: string;
-  tryOnLimit?: number;
 }
 
 class AdminService {
@@ -170,6 +166,13 @@ class AdminService {
   async importInventory(storeId: string, rows: InventoryRow[]): Promise<number> {
     const response = await this.adminAxios.post(`/admin/stores/${storeId}/inventory/import`, { rows });
     return response.data.data.imported;
+  }
+
+  async saveIOSAppRelease(url: string, version: string): Promise<IOSAppRelease | null> {
+    const response = await this.adminAxios.put<{ data: { iosAppRelease: IOSAppRelease | null } }>(
+      '/admin/integrations', { IOS_APP_RELEASE_URL: url, IOS_APP_RELEASE_VERSION: url ? version : "" }
+    );
+    return response.data.data.iosAppRelease;
   }
 
   async getAppRelease(): Promise<AppRelease | null> {

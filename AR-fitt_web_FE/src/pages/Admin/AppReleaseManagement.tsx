@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Box, Button, CircularProgress, LinearProgress, Paper, Stack, TextField, Typography } from "@mui/material";
-import UploadFileIcon from "@mui/icons-material/UploadFile";
-import { adminService } from "../../services/admin.service";
+import { Box, Button, InputAdornment, LinearProgress, Stack, TextField, Typography } from "@mui/material";
+import { AndroidRounded, UploadFile } from "@mui/icons-material";
+import { isAxiosError } from "axios";
+import { adminError, adminService } from "../../services/admin.service";
 import { AppRelease, formatApkSize, getApkDownloadUrl } from "../../services/appRelease.service";
 import { AdminPageHeader } from "./AdminUI";
+import IOSReleaseManagement from "./IOSReleaseManagement";
+import MobileReleaseCard, { ReleaseVersionField } from "./MobileReleaseCard";
 
 const MAX_APK_SIZE = 200 * 1024 * 1024;
 
@@ -12,6 +15,8 @@ const AppReleaseManagement: React.FC = () => {
   const [file, setFile] = useState<File | null>(null);
   const [version, setVersion] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [alert, setAlert] = useState<{ severity: "success" | "error"; message: string } | null>(null);
@@ -19,12 +24,14 @@ const AppReleaseManagement: React.FC = () => {
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setLoadError("");
     adminService.getAppRelease()
       .then((current) => { if (active) setRelease(current); })
-      .catch(() => { if (active) setAlert({ severity: "error", message: "Unable to load the current app release. Please refresh this page." }); })
+      .catch(() => { if (active) setLoadError("Could not load the current Android release."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [attempt]);
 
   const selectFile = (event: React.ChangeEvent<HTMLInputElement>) => {
     const chosen = event.target.files?.[0] || null;
@@ -39,9 +46,9 @@ const AppReleaseManagement: React.FC = () => {
     setFile(chosen);
   };
 
-  const upload = async (event: React.FormEvent) => {
+  const upload = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!file || !version.trim()) return;
+    if (loading || loadError || uploading || !file || !version.trim()) return;
     setUploading(true);
     setProgress(0);
     setAlert(null);
@@ -52,55 +59,55 @@ const AppReleaseManagement: React.FC = () => {
       setVersion("");
       if (fileInput.current) fileInput.current.value = "";
       setAlert({ severity: "success", message: "APK uploaded. Visitors can now download it from the website." });
-    } catch (error: any) {
-      setAlert({ severity: "error", message: error.response?.status === 413
+    } catch (error) {
+      setAlert({ severity: "error", message: isAxiosError(error) && error.response?.status === 413
         ? "The APK must be 200 MB or smaller."
-        : error.response?.data?.message || "Upload failed. Please try again." });
+        : adminError(error, "Upload failed. Please try again.") });
     } finally { setUploading(false); }
   };
 
   return (
     <Box>
-      <AdminPageHeader title="Android App Downloads" description="Upload an existing Android installer to the ARFitt website." />
-      <Paper sx={{ p: { xs: 2, sm: 3 }, maxWidth: 800 }}>
-      <Stack spacing={3}>
-      {alert && <Alert severity={alert.severity}>{alert.message}</Alert>}
-      {loading ? <CircularProgress aria-label="Loading app release" size={24} /> : (
-        <Box sx={{ p: 2, bgcolor: "grey.50", borderRadius: 2 }}>
-          <Typography variant="subtitle1" fontWeight={600}>Current download</Typography>
-          {release ? (
-            <Stack spacing={1}>
-              <Typography>Version {release.version} · {formatApkSize(release.size)}</Typography>
-              <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{release.fileName}</Typography>
-              <Typography variant="body2" color="text.secondary">Uploaded {new Date(release.uploadedAt).toLocaleString()}</Typography>
-              <Stack direction="row" spacing={2} flexWrap="wrap">
-                <Button component="a" href={getApkDownloadUrl(release)} download="ARFitt.apk">Download current APK</Button>
-                <Button component="a" href="/download-app" target="_blank" rel="noopener noreferrer">View download page</Button>
-              </Stack>
+      <AdminPageHeader title="Mobile App Downloads" description="Manage the releases shown on the Android and iPhone download pages." />
+      <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" } }}>
+        <MobileReleaseCard platform="Android" icon={<AndroidRounded />}
+          description="Upload an APK for visitors to download from the website."
+          published={Boolean(release)} loading={loading} loadError={loadError}
+          onRetry={() => setAttempt(value => value + 1)} feedback={alert}
+          onSubmit={upload} submitLabel={uploading ? "Uploading APK..." : "Publish release"}
+          submitDisabled={uploading || !file || !version.trim()} previewPath="/download-app"
+          releaseDetails={release && (
+            <Stack spacing={0.5} alignItems="flex-start">
+              <Typography variant="body2">Version {release.version} / {formatApkSize(release.size)}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>{release.fileName}</Typography>
+              <Typography variant="caption" color="text.secondary">Uploaded {new Date(release.uploadedAt).toLocaleString()}</Typography>
+              <Button size="small" href={getApkDownloadUrl(release)} download="ARFitt.apk">Download current APK</Button>
             </Stack>
-          ) : <Typography color="text.secondary">No Android installer is available on the website yet.</Typography>}
-        </Box>
-      )}
-      <Stack component="form" spacing={2} onSubmit={upload}>
-        <Typography variant="h6">{release ? "Upload a new version" : "Upload an Android installer"}</Typography>
-        <TextField label="App version" value={version} onChange={(event) => setVersion(event.target.value)}
-          required disabled={uploading} inputProps={{ maxLength: 40 }} helperText="For example: 1.0.0" />
-        <Button variant="outlined" component="label" startIcon={<UploadFileIcon />} disabled={uploading}>
-          Choose APK file
-          <input ref={fileInput} type="file" accept=".apk,application/vnd.android.package-archive" hidden onChange={selectFile} disabled={uploading} />
-        </Button>
-        <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{file ? `${file.name} · ${formatApkSize(file.size)}` : "APK files only · Maximum 200 MB"}</Typography>
-        {uploading && <Box role="status">
-          <LinearProgress variant="determinate" value={progress} />
-          <Typography variant="body2" sx={{ mt: 1 }}>{progress < 100 ? `Uploading… ${progress}%` : "Publishing APK…"}</Typography>
-        </Box>}
-        <Button type="submit" variant="contained" disabled={loading || uploading || !file || !version.trim()}>
-          {uploading ? "Uploading…" : "Publish website download"}
-        </Button>
-        <Typography variant="body2" color="text.secondary">After upload, visitors can download this APK from the website. Google Play and Apple App Store releases are managed separately.</Typography>
-      </Stack>
-    </Stack>
-    </Paper>
+          )}>
+          <ReleaseVersionField value={version} onChange={setVersion} disabled={uploading} />
+          <TextField label="Release source" value={file?.name ?? ""} placeholder="Select an APK installer"
+            disabled={uploading} InputLabelProps={{ shrink: true }}
+            helperText={file ? formatApkSize(file.size) + " selected" : "APK files only, up to 200 MB."}
+            InputProps={{
+              readOnly: true,
+              endAdornment: (
+                <InputAdornment position="end">
+                  <Button size="small" variant="outlined" onClick={() => fileInput.current?.click()} startIcon={<UploadFile />} disabled={uploading}
+                    sx={{ whiteSpace: "nowrap" }}>
+                    Choose APK
+                  </Button>
+                  <input ref={fileInput} type="file" accept=".apk,application/vnd.android.package-archive"
+                    hidden onChange={selectFile} disabled={uploading} />
+                </InputAdornment>
+              ),
+            }} />
+          {uploading && <Box role="status">
+            <LinearProgress variant="determinate" value={progress} />
+            <Typography variant="body2" sx={{ mt: 1 }}>{progress < 100 ? `Uploading... ${progress}%` : "Publishing APK..."}</Typography>
+          </Box>}
+        </MobileReleaseCard>
+        <IOSReleaseManagement />
+      </Box>
     </Box>
   );
 };

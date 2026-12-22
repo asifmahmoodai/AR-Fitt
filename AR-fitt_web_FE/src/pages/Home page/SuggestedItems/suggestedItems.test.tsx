@@ -243,3 +243,26 @@ test('Jewelry lists the supported groups without requesting recommendations', as
   expect(getPicks).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Top picks' })).toBeNull();
 });
+
+test.each([
+  ['Jewelry', ['Sets', 'Rings']],
+  ['Glasses', ['Optical Frames', 'Sunglasses']],
+])('the %s catalogue includes every category and shows recently updated items first', async (type, groups) => {
+  (dashboardService.getCategories as jest.Mock).mockImplementation((kind: string) => Promise.resolve({ data: {
+    message: kind === type.toLowerCase() ? groups.map(name => ({ id: name, name, type: kind })) : [],
+  } }));
+  const getInventory = dashboardService.getInventory as jest.Mock;
+  getInventory.mockClear();
+  getInventory.mockImplementation((id: string) => Promise.resolve({ data: { message: [
+    { id, name: `Product in ${id}`, modifiedAt: id === groups[0] ? '2026-12-01' : '2026-12-20' },
+  ] } }));
+  const getPicks = dashboardService.getInterestRecommendations as jest.Mock;
+  getPicks.mockClear();
+
+  renderCategory(`/home/catalogue?type=${type}`);
+  expect((await screen.findAllByTestId('product-card')).map(card => card.textContent)).toEqual([
+    `Product in ${groups[1]}`, `Product in ${groups[0]}`,
+  ]);
+  expect(getInventory.mock.calls.map(([id]) => id)).toEqual(groups);
+  expect(getPicks).not.toHaveBeenCalled();
+});

@@ -27,12 +27,12 @@ class DashboardService extends HTTPService {
     const url = userId 
       ? `${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/inventoryCategories?type=${type}&userid=${userId}`
       : `${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/inventoryCategories?type=${type}`;
-    return this.get(url, dispatch);
+    return this.get(url, dispatch, { reportError: false });
   }
   getInventory(id: string, dispatch: any, userid: string) {
     return this.get(
       `${process.env.REACT_APP_NODE_BACKEND_BASE_URL}/category/inventoryItems?categoryID=${id}&userid=${userid}`,
-      dispatch
+      dispatch, { reportError: false }
     );
   }
   getItemImage(itemId: string, ImageUrlId: string, dispatch: any) {
