@@ -38,6 +38,7 @@ const TermsAndConditions = lazy(() =>
 );
 
 const PersonalTryOn = lazy(() => import("./pages/Home page/PersonalTryOn"));
+const DownloadIPhone = lazy(() => import("./pages/DownloadApp/DownloadIPhone"));
 const DownloadApp = lazy(() => import("./pages/DownloadApp/index"));
 const StorePortal = lazy(() => import("./pages/StorePortal"));
 
@@ -72,6 +73,7 @@ const App = () => {
                   <Route path="/categoryPage" element={<CategoryPage />} />
                   <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
                   <Route path="/download-app" element={<DownloadApp />} />
+                  <Route path="/download-app/iphone" element={<DownloadIPhone />} />
                   <Route path="/cart" element={<Cart />} />
                   <Route path="/checkout" element={<Checkout />} />
                   <Route path="/order-details/:orderId" element={<OrderDetails />} />

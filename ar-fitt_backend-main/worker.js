@@ -2,6 +2,10 @@ import { AppReleaseController } from "./adapters/express/controllers/AppReleaseC
 import { buildAppReleaseController } from "./frameworks/app_release/index.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { bodyLimit } from "hono/body-limit";
+import { mountExpressController } from "./adapters/hono/expressCompat.js";
+import { AdminAuthMiddleware } from "./middleware/admin_auth/AdminAuthMiddleware.js";
+import { integrationSettings, integrationStatus, iosRelease } from "./infra/config/environment/IntegrationSettings.js";
 import { createAppContext } from "./infra/config/environment/AppContext.js";
 import { CommonConstants } from "./infra/utils/common/Constants.js";
 
@@ -69,7 +73,8 @@ app.use("*", async (c, next) => {
 });
 
 app.use("*", async (c, next) => {
-  c.set("appContext", createAppContext(process.env));
+  const settings = await integrationSettings.read().catch(() => null);
+  c.set("appContext", createAppContext(process.env, settings ?? {}));
   await next();
 });
 
@@ -92,6 +97,34 @@ UserFaceImageController.registerRoutes(app, buildUserFaceImageController);
 
 PaymentController.registerRoutes(app, buildPaymentController);
 SubscriptionPlanController.registerRoutes(app, buildSubscriptionPlanController);
+
+app.get("/ios-app-release", c => {
+  c.header("Cache-Control", "no-store");
+  const { IOS_APP_RELEASE_URL, IOS_APP_RELEASE_VERSION } = c.get("appContext").config;
+  return c.json({ data: iosRelease(IOS_APP_RELEASE_URL, IOS_APP_RELEASE_VERSION) });
+});
+
+const integrationsPath = "/admin/integrations";
+app.use(integrationsPath, bodyLimit({ maxSize: 12 * 1024 }));
+const integrations = mountExpressController(app, context => new AdminAuthMiddleware(
+  context.config, context.adminSessionsKV, context.prisma
+));
+const verifyAdmin = (auth, req, res, next) => auth.verifyAdminToken(req, res, next);
+const manageIntegrations = update => async (_auth, req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const settings = await (update ? integrationSettings.update(req.body) : integrationSettings.read());
+    const { config, recoveryConfig } = createAppContext(process.env, settings);
+    return res.json({ data: integrationStatus(config, recoveryConfig) });
+  } catch (error) {
+    const invalid = error.status === 400;
+    return res.status(invalid ? 400 : 503).json({
+      message: invalid ? error.message : "Integration settings could not be read or saved.",
+    });
+  }
+};
+integrations.get(integrationsPath, verifyAdmin, manageIntegrations(false));
+integrations.put(integrationsPath, verifyAdmin, manageIntegrations(true));
 
 AdminAuthController.registerRoutes(app, buildAdminAuthController);
 AdminUserController.registerRoutes(app, buildAdminUserController);

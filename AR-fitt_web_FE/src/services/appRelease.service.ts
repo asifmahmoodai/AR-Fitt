@@ -17,3 +17,14 @@ export async function getPublicAppRelease(): Promise<AppRelease | null> {
 
 export const getApkDownloadUrl = (release: AppRelease) => `${baseUrl || ""}${release.downloadPath}`;
 export const formatApkSize = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+export interface IOSAppRelease {
+  version?: string;
+  url: string;
+  channel: "app-store" | "testflight";
+}
+
+export async function getIOSAppRelease(signal?: AbortSignal): Promise<IOSAppRelease | null> {
+  const response = await axios.get<{ data: IOSAppRelease | null }>(`${baseUrl || ""}/ios-app-release`, { signal });
+  return response.data.data;
+}

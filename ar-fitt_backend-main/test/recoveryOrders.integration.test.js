@@ -91,7 +91,7 @@ test('password recovery and order lifecycle against isolated PostgreSQL', async 
     const createdUser = await adminRequest('/admin/users', 'POST', account);
     assert.equal(createdUser.status, 201);
     const { id: userId } = (await createdUser.json()).data;
-    assert.equal((await prisma.try_on_trial.findUnique({ where: { user_id: userId } })).limit, 7);
+    assert.equal(await prisma.try_on_trial.findUnique({ where: { user_id: userId } }), null);
     assert.equal((await adminRequest('/admin/users/' + userId, 'PUT', { email: 'changed@example.com' })).status, 200);
     const credential = await prisma.user_credential.findUnique({ where: { user_email: 'changed@example.com' } });
     assert.ok(await verifyPassword(account.password, credential.password_hash));

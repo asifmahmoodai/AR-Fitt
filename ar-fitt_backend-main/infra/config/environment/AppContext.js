@@ -9,7 +9,7 @@ const prisma = buildPrismaClient();
 const productImagesBucket = new LocalDiskBucket(process.env.PRODUCT_IMAGES_DIR || "product_images");
 const adminSessionsKV = new InMemoryKV();
 
-export function createAppContext(env = process.env) {
+export function createAppContext(env = process.env, settings = {}) {
   const config = {
     OPENAI_API_KEY: env.OPENAI_API_KEY?.trim() || "",
     IKAWN_API_KEY: env.IKAWN_API_KEY?.trim() || "",
@@ -37,5 +37,13 @@ export function createAppContext(env = process.env) {
     SIGN_REFRESH_TOKEN_PRIVATE_KEY: env.SIGN_REFRESH_TOKEN_PRIVATE_KEY || "",
   };
 
-  return { config, prisma, productImagesBucket, adminSessionsKV };
+  const { OPENAI_API_KEY, IKAWN_API_KEY, IKAWN_DASHBOARD_URL, IOS_APP_RELEASE_URL, IOS_APP_RELEASE_VERSION, ...recoverySettings } = settings;
+  const recoveryConfig = { ...config, ...recoverySettings };
+  config.OPENAI_API_KEY = OPENAI_API_KEY ?? config.OPENAI_API_KEY;
+  config.IKAWN_API_KEY = IKAWN_API_KEY ?? config.IKAWN_API_KEY;
+  config.IKAWN_DASHBOARD_URL = IKAWN_DASHBOARD_URL;
+  config.IOS_APP_RELEASE_URL = IOS_APP_RELEASE_URL;
+  config.IOS_APP_RELEASE_VERSION = IOS_APP_RELEASE_VERSION;
+
+  return { config, recoveryConfig, prisma, productImagesBucket, adminSessionsKV };
 }

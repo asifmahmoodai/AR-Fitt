@@ -9,9 +9,10 @@ const requests = new Map();
 export class PasswordRecoveryController {
   constructor(context, mail) {
     this.prisma = context.prisma;
+    const config = context.recoveryConfig ?? context.config;
     this.config = {
-      ...context.config,
-      FORGET_PASSWORD_EMAIL_SENDER: context.config.RECOVERY_EMAIL_SENDER || context.config.FORGET_PASSWORD_EMAIL_SENDER,
+      ...config,
+      FORGET_PASSWORD_EMAIL_SENDER: config.RECOVERY_EMAIL_SENDER || config.FORGET_PASSWORD_EMAIL_SENDER,
     };
     this.mail = mail ?? new EmailServiceAdapter(this.config);
   }

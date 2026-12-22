@@ -50,7 +50,7 @@ const UserManagement: React.FC = () => {
     phone: '',
     gender: '',
     role: '',
-    tryOnLimit: 3,
+
   });
   const [alert, setAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,7 +92,7 @@ const UserManagement: React.FC = () => {
       phone: user.phone || '',
       gender: user.gender || '',
       role: user.role || '',
-      tryOnLimit: user.tryOnLimit ?? 3,
+
     });
     setOpenDialog(true);
   };
@@ -142,7 +142,7 @@ const UserManagement: React.FC = () => {
       phone: '',
       gender: 'other',
       role: 'user',
-    tryOnLimit: 3,
+
     });
   };
 
@@ -228,7 +228,7 @@ const UserManagement: React.FC = () => {
                 </TableCell>
                 <TableCell>
                   <Chip
-                    label={filterLabel(user.role || 'user')}
+                    label={user.isGuest ? 'Guest' : filterLabel(user.role || 'user')}
                     size="small"
                     sx={{ bgcolor: user.role === 'admin' ? '#edf0ff' : '#f1f5f9', color: user.role === 'admin' ? '#6260a8' : '#64748b' }}
                   />
@@ -242,7 +242,8 @@ const UserManagement: React.FC = () => {
                       <Chip label="Subscribed" size="small" sx={{ bgcolor: '#eaf1ff', color: '#4973b7' }} />
                     )}
                     {!user.isVerified && <Chip label="Unverified" size="small" variant="outlined" />}
-                    {!user.isSubscribed && <Chip label="Not subscribed" size="small" variant="outlined" />}
+                    {user.role === 'admin' && <Chip label="Admin account" size="small" variant="outlined" />}
+                    {!user.isSubscribed && user.role !== 'admin' && <Chip label={user.isGuest ? 'Guest trial' : 'Not subscribed'} size="small" variant="outlined" />}
                   </Stack>
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDate(user.createdAt)}</TableCell>
@@ -335,15 +336,6 @@ const UserManagement: React.FC = () => {
               <TextField label="Initial password" type="password" autoComplete="new-password" required value={password} onChange={event => setPassword(event.target.value)} helperText="Use at least 8 characters." />
             </>}
             {saveError && <Alert severity="error">{saveError}</Alert>}
-            <TextField
-              label="Try-On Limit"
-              type="number"
-              inputProps={{ min: 0 }}
-              value={formData.tryOnLimit ?? 3}
-              onChange={(e) => setFormData({ ...formData, tryOnLimit: Math.max(0, Number(e.target.value)) })}
-              helperText="Maximum number of Try-On previews allowed for this user (default: 3)"
-              fullWidth
-            />
           </Box>
         </DialogContent>
         <DialogActions>
