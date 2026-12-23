@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AdminUserController } from "../adapters/express/controllers/AdminUserController.js";
@@ -75,4 +75,14 @@ test("iPhone release settings accept Apple install links and support unpublishin
   });
   await store.update({ IOS_APP_RELEASE_URL: "" });
   assert.equal(iosRelease((await new IntegrationSettings(file).read()).IOS_APP_RELEASE_URL), null);
+});
+
+test("integration settings discard previous body scan model overrides", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "arfitt-old-model-setting-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "settings.json");
+  await writeFile(file, JSON.stringify({ BODY_SCAN_OPENAI_MODEL: "gpt-6.3-astra", RECOVERY_EMAIL_SENDER: "reset@example.com" }));
+  const store = new IntegrationSettings(file);
+  assert.deepEqual(await store.read(), { RECOVERY_EMAIL_SENDER: "reset@example.com" });
+  assert.throws(() => store.update({ BODY_SCAN_OPENAI_MODEL: "gpt-6.3-astra" }), { status: 400 });
 });

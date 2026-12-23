@@ -114,7 +114,7 @@ test('apparel defaults to a ranked shortlist with reasons and offers the complet
   renderCategory('/home/suggestion?type=Apparel&categoryName=Shirts&categoryId=shirts');
   expect((await screen.findAllByTestId('product-card')).map(card=>card.textContent)).toEqual(['Shirt 7','Shirt 5','Shirt 3','Shirt 1']);
   expect(screen.getAllByText(/Available in M/)).toHaveLength(4);
-  expect(screen.getByText('Your scan: size M · Blue')).toBeTruthy();
+  expect(screen.getByText('Estimated size: M · Blue')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Browse all'}));
   await waitFor(()=>expect(screen.getAllByTestId('product-card')).toHaveLength(9));
   fireEvent.click(screen.getByRole('button',{name:'Top picks'}));
@@ -127,7 +127,7 @@ test('guests see their own saved scan size instead of the empty registered-user 
   mockState.main.selectedCategory = {type:'Apparel',category:{id:'shirts',name:'Shirts'}};
   (dashboardService.getRecommendations as jest.Mock).mockResolvedValue({data:{data:[{id:'guest-pick',name:'Guest pick'}],hasProfile:true,profile:{size:'L',colors:['Green']}}});
   renderCategory('/home/suggestion?type=Apparel&categoryName=Shirts&categoryId=shirts');
-  expect(await screen.findByText('Your scan: size L · Green')).toBeTruthy();
+  expect(await screen.findByText('Estimated size: L · Green')).toBeTruthy();
   expect(await screen.findByText('Guest pick')).toBeTruthy();
 });
 

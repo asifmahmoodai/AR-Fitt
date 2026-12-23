@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, Grid, Stack, Typography } from '@mui/material';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { RootState } from '../../redux/rootReducer';
 import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from 'react-query';
 import CameraPopUp from '../../components/cameraPopUp';
@@ -20,9 +21,22 @@ import { getPersonalTryOnAccess } from '../../services/tryOn.service';
 import { getPublicProduct } from '../../services/product.service';
 
 const outfitBottomKey = 'arfitt.outfitBottomId';
+const apparelSizes: Record<string, string> = {
+  XS: 'XS', EXTRASMALL: 'XS', S: 'S', SMALL: 'S', M: 'M', MEDIUM: 'M', L: 'L', LARGE: 'L',
+  XL: 'XL', EXTRALARGE: 'XL', XXL: 'XXL', '2XL': 'XXL', EXTRAEXTRALARGE: 'XXL',
+};
+
+function standardSize(value: unknown) {
+  if (typeof value !== 'string') return undefined;
+  return apparelSizes[value.toUpperCase().replace(/[^A-Z0-9]/g, '')];
+}
 
 const ItemDescription = () => {
   const dispatch = useDispatch();
+  const scanSize = useSelector((state: RootState) => {
+    const { userDetails, guestDetails } = state.signup;
+    return (userDetails?.id ? userDetails : guestDetails)?.recommendedSize;
+  });
   const navigate = useNavigate();
   const location = useLocation();
   const accessRequest = useRef<AbortController>();
@@ -41,6 +55,10 @@ const ItemDescription = () => {
     .filter((url): url is string => Boolean(url)) ?? [], [product]);
   const modelUrl = product?.garmentModelUrl?.trim();
   const fit = getCatalogFit(product?.categoryName, product?.name) ?? (modelUrl ? 'top' : undefined);
+  const estimatedSize = fit === 'top' || fit === 'dress' ? standardSize(scanSize) : undefined;
+  const estimatedOption = estimatedSize
+    ? product?.itemSizes?.find(option => standardSize(option.size) === estimatedSize)
+    : undefined;
   const bottomFit = fit === 'pants' || fit === 'shorts' || fit === 'skirt';
   const [savedBottomId, setSavedBottomId] = useState(() => sessionStorage.getItem(outfitBottomKey));
   const [tryOutfit, setTryOutfit] = useState(false);
@@ -175,7 +193,22 @@ const ItemDescription = () => {
               {!supported && <Typography id="try-on-availability" variant="body2" color="text.secondary" role="status">
                 Try On needs a saved product photo.
               </Typography>}
-              {Boolean(product.itemSizes?.length) && <Box><Typography gutterBottom>Available sizes</Typography><Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>{product.itemSizes?.map(size => <Chip key={size.id} label={size.size} variant="outlined" />)}</Stack></Box>}
+              {Boolean(product.itemSizes?.length) && (
+                <Box>
+                  <Typography gutterBottom>Available sizes</Typography>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    {product.itemSizes?.map(size => <Chip key={size.id} label={size.size}
+                      color={size.id === estimatedOption?.id ? 'primary' : 'default'} variant="outlined" />)}
+                  </Stack>
+                  {estimatedSize && (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                      {estimatedOption
+                        ? `Estimated size: ${estimatedOption.size}. Check the brand's measurements before ordering.`
+                        : `Your estimated size is ${estimatedSize}. This product does not list that size.`}
+                    </Typography>
+                  )}
+                </Box>
+              )}
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={handleCopy}>Copy link</Button>
                 <Button variant="outlined" aria-label="Share on Facebook" onClick={() => handleShare('facebook')}><FacebookIcon /></Button>

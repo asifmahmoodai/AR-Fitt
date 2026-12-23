@@ -209,11 +209,11 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install flask openai
 export OPENAI_API_KEY=YOUR_OPENAI_API_KEY
-export OPENAI_MODEL=gpt-5.6-sol
+export OPENAI_MODEL=gpt-6.2-sol
 python get_user_size_latest.py
 ```
 
-The body-image controller calls `RECOMMENDATION_SERVICE_URL`, which defaults to `http://127.0.0.1:5000/recommend`. The recommendation service uses `OPENAI_MODEL` (default: `gpt-5.6-sol`) and a 45-second provider timeout. `REACT_APP_FRONT_BASE_URL` configures separate frontend AI endpoints, not this backend-to-backend request. Failed scans retain the captured photo and allow retry; they do not mark the account scanned.
+The body-image controller calls `RECOMMENDATION_SERVICE_URL`, which defaults to `http://127.0.0.1:5000/recommend`. The recommendation service uses `OPENAI_MODEL` (default: `gpt-6.2-sol`) and a 45-second provider timeout. `REACT_APP_FRONT_BASE_URL` configures separate frontend AI endpoints, not this backend-to-backend request. Failed scans retain the captured photo and allow retry; they do not mark the account scanned.
 
 ## iKawn clothing Try On
 
