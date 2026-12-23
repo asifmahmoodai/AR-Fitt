@@ -154,7 +154,7 @@ const SuggestedItems = () => {
         {ranked && <Typography color="text.secondary">{type === 'Glasses' ? 'Frame suggestions ranked using your saved colour recommendations.' : 'Up to four picks ranked using your saved size and colour recommendations.'}</Typography>}
         {ranked && response?.profile && <Typography variant="body2">{type === 'Glasses'
           ? `Saved colours: ${response.profile.colors?.join(', ') || 'None saved'}`
-          : `Your scan: size ${response.profile.size}${response.profile.colors?.length ? ` · ${response.profile.colors.join(', ')}` : ''}`}</Typography>}
+          : `Estimated size: ${response.profile.size}${response.profile.colors?.length ? ` · ${response.profile.colors.join(', ')}` : ''}`}</Typography>}
         {ranked && !loading && !loadFailed && response?.hasProfile === false && <Alert severity="info">
           {response.hasSavedScan
             ? 'Your saved scan has no fit recommendations for this category.'

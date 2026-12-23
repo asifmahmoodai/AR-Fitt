@@ -7,7 +7,7 @@ from flask import Flask, request, jsonify
 app = Flask(__name__)
 
 
-MODEL = os.environ.get('OPENAI_MODEL', 'gpt-5.6-sol')
+MODEL = os.environ.get('OPENAI_MODEL', 'gpt-6.2-sol')
 client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'), timeout=45.0, max_retries=0)
 
 # Read & encode CSV at startup (so we do it only once)

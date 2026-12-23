@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from 'react-query';
 import ItemCard from '../../components/atomicComponents/ItemCard';
 import rootReducer from '../../redux/rootReducer';
 import { setSelectedItem } from '../../redux/main/mainActions';
+import { setUserDetails } from '../../redux/signup/SignupActions';
 import { getPublicProduct } from '../../services/product.service';
 import { getPersonalTryOnAccess, startTryOn } from '../../services/tryOn.service';
 import { isolatePersonalGarment } from '../../utils/personalGarmentCutout';
@@ -50,8 +51,9 @@ function TryOnDestination() {
   return <div>{pathname} {state?.tryOnProductId} {state?.guestTrialEnded ? 'guest trial ended' : ''} {state?.showSubscriptionPlans ? 'Subscription plans' : ''}</div>;
 }
 
-function setup(url: string, tryOn = false) {
+function setup(url: string, tryOn = false, scanSize?: string) {
   const store = createStore(rootReducer);
+  if (scanSize) store.dispatch(setUserDetails({ id: "scan-user", recommendedSize: scanSize }));
   store.dispatch(setSelectedItem({ id: 'stale-product', name: 'Wrong browser product' }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, cacheTime: 0 } } });
   const entry = tryOn ? { pathname: url, state: { tryOn } } : url;
@@ -275,4 +277,16 @@ test('an unsubscribed customer goes straight to subscription plans without openi
   fireEvent.click(await findEnabledTryOn());
   expect(await screen.findByText(/Subscription plans/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Close lens' })).toBeNull();
+});
+
+test.each([
+  ['M', /Estimated size: Medium/],
+  ['S', /Your estimated size is S. This product does not list that size/],
+])('shows a saved scan size of %s against the shirt options', async (size, message) => {
+  (getPublicProduct as jest.Mock).mockResolvedValue({
+    ...product, name: 'Desginer Casual Shirt', categoryName: 'Casual Shirts',
+    itemSizes: [{ id: 'medium', size: 'Medium' }, { id: 'large', size: 'Large' }],
+  });
+  setup('/product/wanted-product', false, size);
+  expect(await screen.findByText(message)).toBeTruthy();
 });

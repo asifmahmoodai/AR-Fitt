@@ -39,7 +39,11 @@ const schema = Joi.object({
   SMTP_PORT: Joi.number().integer().valid(465, 587, 2525),
   SMTP_USER: Joi.string().trim().max(254),
   SMTP_PASSWORD: secret,
-}).min(1);
+});
+
+// Accept previously saved files while discarding their retired model field.
+const storedSchema = schema.keys({ BODY_SCAN_OPENAI_MODEL: Joi.any().strip() });
+const updateSchema = schema.min(1);
 
 export function integrationStatus(config, mail) {
   return {
@@ -64,7 +68,7 @@ export class IntegrationSettings {
 
   async read() {
     this.cached ??= readFile(this.file, "utf8")
-      .then(contents => Joi.attempt(JSON.parse(contents), schema))
+      .then(contents => Joi.attempt(JSON.parse(contents), storedSchema))
       .catch(error => {
         if (error.code === "ENOENT") return {};
         this.cached = undefined;
@@ -74,7 +78,7 @@ export class IntegrationSettings {
   }
 
   update(input, env = process.env) {
-    const { error, value } = schema.validate(input);
+    const { error, value } = updateSchema.validate(input);
     if (error) {
       throw Object.assign(new Error("Invalid setting: " + (error.details[0].path.join(".") || "empty update")), { status: 400 });
     }

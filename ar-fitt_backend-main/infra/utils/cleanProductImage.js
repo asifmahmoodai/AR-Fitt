@@ -41,7 +41,7 @@ export async function cleanProductImage(image, apiKey, signal, garmentOnly = fal
     throw new ProductImageCleanupError(400, "Choose a JPG, PNG or WebP product photo.");
   }
   const form = new FormData();
-  form.set("model", "gpt-image-2");
+  form.set("model", "gpt-image-2.6-flare");
   form.set("image", new Blob([image], { type: kind.mime }), "product." + kind.ext);
   form.set("size", "1024x1024");
   form.set("quality", "medium");

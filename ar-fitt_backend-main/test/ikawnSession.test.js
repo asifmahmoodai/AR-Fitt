@@ -105,6 +105,7 @@ test("cleans the authenticated user's garment with OpenAI and returns its image"
   assert.equal(url, "https://api.openai.com/v1/images/edits");
   assert.equal(init.headers.Authorization, "Bearer openai-server-key");
   assert.equal(init.body.get("image").type, "image/png");
+  assert.equal(init.body.get("model"), "gpt-image-2.6-flare");
   assert.equal(init.body.get("output_format"), "webp");
   assert.match(init.body.get("prompt"), /front-facing flat-lay/);
   assert.match(init.body.get("prompt"), /without changing their number, spacing, width or colors/);
